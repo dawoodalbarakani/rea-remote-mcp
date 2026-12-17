@@ -18,10 +18,10 @@ Branch: `feature/remote-mcp-platform`
 
 ## Not implemented yet
 
-- Production Argon2id package adapter and dependency lockfile update.
-- Owner login HTTP routes, secure cookie issuance, login throttling, and dashboard.
-- Per-tool MCP securitySchemes and tool-level OAuth challenge metadata, plus a real ChatGPT connector compatibility test.
-- Authenticated Streamable HTTP gateway and REA runtime process supervision.
+- Production Argon2id package adapter and dependency lockfile update (the application requires an injected Argon2id port and deliberately has no weak fallback).
+- Dashboard shell, operational pages, and production visual design system.
+- A real ChatGPT connector compatibility test.
+- Main application entrypoint wiring for the composed owner/OAuth routes and authenticated Streamable HTTP gateway; REA runtime process supervision.
 - Hybrid remote worker enrollment, signed task leases, and node revocation.
 - Artifact cleanup/retention worker and upload ingress.
 - Container image, health checks, deployment manifests, and Coolify configuration.
@@ -43,7 +43,9 @@ No Coolify server, deployment, production environment, or upstream `morluto/rea`
 - Token and refresh exchanges require the same `resource` indicator used during authorization; access tokens are bound to that resource.
 - Ten-minute access tokens, rotating refresh tokens, family revocation on refresh-token reuse, and token revocation.
 - Optional bearer-token admission hook on the existing Streamable HTTP `/mcp` endpoint. Local REA transport behavior remains unchanged unless the hook is configured.
-- OAuth-focused source tests cover PKCE, replay, refresh rotation/reuse, audience binding, metadata, and bearer admission.
+- Per-tool OAuth securitySchemes and required-scope checks are wired through the REA MCP server; missing credentials return \`_meta[\"mcp/www_authenticate\"]\` tool errors.
+- Arabic first-run setup and owner login/logout routes use one-time setup, CSRF double-submit cookies, secure session cookies, and login lockout.
+- OAuth-focused source tests cover PKCE, replay, refresh rotation/reuse, audience binding, metadata, and bearer admission; first-run tests cover atomic owner/key setup and session issuance.
 
 ## ChatGPT compatibility notes
 
