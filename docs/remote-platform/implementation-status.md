@@ -25,12 +25,13 @@ Branch: `feature/remote-mcp-platform`
 
 The fork was cloned into a temporary verification directory on the Development host. No production server or Coolify configuration was used.
 
-- Focused Vitest run: **4 files passed; 32 tests passed; 2 skipped**.
+- Focused Vitest run under the system Node.js 22.24.0: **4 files passed; 32 tests passed; 2 skipped**.
   - `src/main/eagerRuntime.test.ts`: 4 passed, including shared-session identity, coordinated shutdown, and cleanup after local transport startup failure.
   - `src/main/remotePlatformConfig.test.ts`: 8 passed.
   - `src/server/remotePlatform.test.ts`: 19 passed, 2 skipped.
   - `src/server/remotePlatformHttpLifecycle.test.ts`: 3 passed.
-- Main TypeScript project check: `node scripts/run-typescript.mjs --noEmit` passed.
+- Main TypeScript project check: `node scripts/run-typescript.mjs --noEmit` passed, including after the new `runEager` injection seam and lifecycle tests.
+- Downloaded Node.js 24.7.0 into `/tmp/rea-node24` only (system Node.js remains 22.24.0). Under Node.js 24.7.0, `src/server/remotePlatform.test.ts` passed **18 tests; 1 skipped**, including both native Argon2id tests. The full four-file Node.js 24.7.0 run exceeded the remote job runner's 60-second limit; the focused Node.js 22.24.0 run above completed successfully.
 - Scripts TypeScript project check: `node scripts/run-typescript.mjs --noEmit -p tsconfig.scripts.json` passed.
 - Full-repository Oxlint diagnostic: 9,510 files, **0 errors**, 5,654 warnings (existing warning inventory remains).
 - Module-boundary verification: 5,773 source files checked successfully after registering the new source unit.
@@ -43,7 +44,7 @@ The aggregate `check:fast` and `npm run lint` commands exceeded the remote job r
 
 ## Verification limitations
 
-- Development currently runs Node.js 22.24.0. Native Argon2id-specific tests are skipped on this runtime; the runtime fails closed unless native Argon2id is available or an explicitly supplied Argon2id adapter is provided. Runtime composition tests use an injected test adapter.
+- Development's system Node.js remains 22.24.0, so native Argon2id tests are skipped under the system runtime. A temporary Node.js 24.7.0 binary was used to verify both native Argon2id tests successfully; no global Node.js upgrade was performed. The runtime fails closed on unsupported Node.js versions unless an explicitly supplied Argon2id adapter is provided.
 - No live public HTTPS listener, ChatGPT connector authorization session, DCR callback, token refresh against ChatGPT, or authenticated remote MCP tool call has been completed end-to-end.
 - The current tests validate the configuration parser, storage/security/OAuth primitives, runtime composition, HTTP-starter lifecycle, and `runEager` lifecycle integration. The new `runEager` tests use injected runtime/listener factories; they do not bind a real public socket.
 
