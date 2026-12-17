@@ -38,7 +38,7 @@ it("fails closed when required settings are missing", () => {
   delete environment.REA_REMOTE_PLATFORM_DATABASE_PATH;
   const result = parseRemotePlatformConfig(environment);
   expect(result.enabled).toBe(true);
-  if (result.enabled) expect(result.error).toBeInstanceOf(Error);
+  if ("error" in result) expect(result.error).toBeInstanceOf(Error);
 });
 
 it("rejects an issuer and resource on different origins", () => {
@@ -46,7 +46,7 @@ it("rejects an issuer and resource on different origins", () => {
   environment.REA_REMOTE_PLATFORM_RESOURCE = "https://other.example/mcp";
   const result = parseRemotePlatformConfig(environment);
   expect(result.enabled).toBe(true);
-  if (result.enabled) {
+  if ("error" in result) {
     expect(result.error.message).toContain("same origin");
   }
 });
@@ -56,7 +56,7 @@ it("rejects relative storage paths and invalid ports", () => {
   relativePath.REA_REMOTE_PLATFORM_ARTIFACT_DIRECTORY = "./artifacts";
   const pathResult = parseRemotePlatformConfig(relativePath);
   expect(pathResult.enabled).toBe(true);
-  if (pathResult.enabled) {
+  if ("error" in pathResult) {
     expect(pathResult.error.message).toContain("absolute");
   }
 
@@ -64,7 +64,7 @@ it("rejects relative storage paths and invalid ports", () => {
   invalidPort.REA_REMOTE_PLATFORM_PORT = "70000";
   const portResult = parseRemotePlatformConfig(invalidPort);
   expect(portResult.enabled).toBe(true);
-  if (portResult.enabled) {
+  if ("error" in portResult) {
     expect(portResult.error.message).toContain("1 to 65535");
   }
 });
