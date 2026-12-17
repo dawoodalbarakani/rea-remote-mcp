@@ -59,6 +59,23 @@ const oauthError = (error: unknown): Response => {
   );
 };
 
+const redirectAuthorizationError = (
+  callback: URL,
+  state: string,
+  error: unknown,
+  issuer: string,
+): Response => {
+  const knownError = error instanceof OAuthError ? error : undefined;
+  callback.searchParams.set("error", knownError?.code ?? "server_error");
+  callback.searchParams.set(
+    "error_description",
+    knownError?.message ?? "Authorization request failed",
+  );
+  if (state) callback.searchParams.set("state", state);
+  callback.searchParams.set("iss", issuer);
+  return Response.redirect(callback, 302);
+};
+
 const htmlEscape = (value: string): string =>
   value.replace(
     /[&<>"']/gu,
@@ -358,16 +375,13 @@ export const createOAuthRoutes = (
             },
           });
         } catch (error) {
-          if (validatedCallback && error instanceof OAuthError) {
-            validatedCallback.searchParams.set("error", error.code);
-            validatedCallback.searchParams.set(
-              "error_description",
-              error.message,
+          if (validatedCallback)
+            return redirectAuthorizationError(
+              validatedCallback,
+              state,
+              error,
+              issuer,
             );
-            if (state) validatedCallback.searchParams.set("state", state);
-            validatedCallback.searchParams.set("iss", issuer);
-            return Response.redirect(validatedCallback, 302);
-          }
           return oauthError(error);
         }
       },
@@ -429,16 +443,13 @@ export const createOAuthRoutes = (
           callback.searchParams.set("iss", issuer);
           return Response.redirect(callback, 302);
         } catch (error) {
-          if (validatedCallback && error instanceof OAuthError) {
-            validatedCallback.searchParams.set("error", error.code);
-            validatedCallback.searchParams.set(
-              "error_description",
-              error.message,
+          if (validatedCallback)
+            return redirectAuthorizationError(
+              validatedCallback,
+              state,
+              error,
+              issuer,
             );
-            if (state) validatedCallback.searchParams.set("state", state);
-            validatedCallback.searchParams.set("iss", issuer);
-            return Response.redirect(validatedCallback, 302);
-          }
           return oauthError(error);
         }
       },
