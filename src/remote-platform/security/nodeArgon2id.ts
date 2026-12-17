@@ -27,13 +27,13 @@ const nativeArgon2 = (
 ).argon2;
 
 const encodeBase64 = (value: Buffer): string =>
-  value.toString("base64").replace(/=/gu, "").replace(/\+/gu, ".").replace(/\//gu, "_");
+  value.toString("base64").replace(/=/gu, "");
 
 const decodeBase64 = (value: string): Buffer => {
-  if (!/^[A-Za-z0-9._-]+$/u.test(value)) {
+  if (!/^[A-Za-z0-9+/]+$/u.test(value)) {
     throw new Error("Invalid Argon2id PHC encoding");
   }
-  const normalized = value.replace(/\./gu, "+").replace(/_/gu, "/");
+  const normalized = value;
   const decoded = Buffer.from(normalized, "base64");
   if (encodeBase64(decoded) !== value) {
     throw new Error("Non-canonical Argon2id PHC encoding");
@@ -87,7 +87,7 @@ export const createNodeArgon2idPort = () => ({
     if (password.length === 0 || Buffer.byteLength(password, "utf8") > 1024) {
       return false;
     }
-    const match = /^\$argon2id\$v=19\$m=65536,t=3,p=1\$([A-Za-z0-9._-]{22})\$([A-Za-z0-9._-]{43})$/u.exec(encodedHash);
+    const match = /^\$argon2id\$v=19\$m=65536,t=3,p=1\$([A-Za-z0-9+/]{22})\$([A-Za-z0-9+/]{43})$/u.exec(encodedHash);
     if (!match) return false;
     const nonce = decodeBase64(match[1]!);
     const expected = decodeBase64(match[2]!);
