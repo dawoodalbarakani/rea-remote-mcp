@@ -116,7 +116,7 @@ export class ApprovalKeyService {
     if (!snapshot) throw new Error("Approval Access Key is not configured");
     if (snapshot.locked_until && Date.parse(snapshot.locked_until) > Date.now()) return false;
 
-    const validFormat = /^\\d{9}$/u.test(key);
+    const validFormat = /^\d{9}$/u.test(key);
     const matches = await this.hasher.verify(
       validFormat ? key : "000000000",
       snapshot.argon2id_hash,
