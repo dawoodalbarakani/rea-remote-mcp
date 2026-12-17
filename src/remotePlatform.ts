@@ -1,9 +1,8 @@
 /**
- * Additive remote-platform primitives.
+ * Public exports for the opt-in remote-platform control plane.
  *
- * These exports are intentionally not wired into the existing CLI or HTTP
- * listener yet. The next integration step composes them into the authenticated
- * control plane without changing REA's local MCP behavior.
+ * The CLI lifecycle composes these services only when remote mode is enabled;
+ * the existing local MCP transport remains available and unchanged.
  */
 export {
   REMOTE_PLATFORM_MIGRATIONS,
