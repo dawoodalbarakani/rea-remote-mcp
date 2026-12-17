@@ -66,6 +66,7 @@ export interface ServeStreamableHttpOptions {
   readonly sessionDrainTimeoutMs?: number;
   readonly maxConcurrentDispatches?: number;
   readonly routes?: readonly StreamableHttpRoute[];
+  readonly authorizeMcpRequest?: (request: Request) => Response | Promise<Response> | undefined;
   readonly logger?: Logger;
   readonly onerror?: (error: StreamableHttpListenError) => void;
   readonly closeInstance?: boolean;
@@ -472,7 +473,7 @@ interface NodeRequestTarget {
 export const serveStreamableHttp = async (
   options: ServeStreamableHttpOptions,
 ): Promise<StreamableHttpServer> => {
-  const { host, port, logger, routes = [], closeInstance = true } = options;
+  const { host, port, logger, routes = [], closeInstance = true, authorizeMcpRequest } = options;
   if (host.includes("%"))
     throw new StreamableHttpListenError(
       new Error(`scoped IPv6 bind address ${host} is not supported`),
@@ -496,11 +497,19 @@ export const serveStreamableHttp = async (
     if (slot === undefined)
       return local(jsonError(503, -32000, "Server starting"));
     const { pathname } = new URL(request.url);
-    if (pathname === MCP_HTTP_PATH)
+    if (pathname === MCP_HTTP_PATH) {
+      const authorization = await authorizeMcpRequest?.(request);
+      if (authorization !== undefined) {
+        return {
+          response: authorization,
+          admissionLifetime: "response",
+        };
+      }
       return {
         response: await slot.handle(request),
         admissionLifetime: "dispatch",
       };
+    }
     const match = routes.find(
       (candidate) =>
         candidate.path === pathname && candidate.method === request.method,
