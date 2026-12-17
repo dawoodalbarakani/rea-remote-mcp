@@ -389,10 +389,11 @@ const readMcpMethods = async (request: Request): Promise<readonly string[] | und
 
 
 /**
- * Authenticates protected MCP requests and leaves only initialization/list
- * methods anonymous so ChatGPT can discover per-tool OAuth security schemes.
- * Verified AuthInfo is passed into the transport; each tool's scope challenge
- * then performs the rea:read + rea:execute step-up before execution.
+ * Authenticates protected MCP requests and leaves initialization/list methods
+ * anonymous so ChatGPT can discover per-tool OAuth security schemes. Calls
+ * without a token are allowed through only for tools/call so the REA handler
+ * can return the MCP mcp/www_authenticate tool-result metadata. Verified
+ * AuthInfo is passed into the transport for scope checks in the tool wrapper.
  */
 export const createMcpBearerAuthenticator = (
   options: McpBearerAuthenticatorOptions,
