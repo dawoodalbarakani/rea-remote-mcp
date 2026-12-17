@@ -33,6 +33,8 @@ export interface RemotePlatformHttpIntegration {
   readonly authorizeMcpRequest: (
     request: Request,
   ) => Promise<AuthInfo | Response | undefined>;
+  readonly remoteOAuthScopes: typeof REMOTE_MCP_REQUIRED_SCOPES;
+  readonly remoteOAuthResourceMetadataUrl: string;
 }
 
 /**
@@ -72,5 +74,7 @@ export const createRemotePlatformHttp = (
   return {
     routes: [...ownerRoutes, ...oauthRoutes],
     authorizeMcpRequest,
+    remoteOAuthScopes: REMOTE_MCP_REQUIRED_SCOPES,
+    remoteOAuthResourceMetadataUrl: resourceMetadataUrl,
   };
 };
