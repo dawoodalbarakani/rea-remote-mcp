@@ -39,14 +39,15 @@ The fork was cloned into a temporary verification directory on the Development h
 - REA numeric-limit and fixed-ceiling verification scripts completed successfully.
 - A test-fixture defect was corrected: job-related tests now create the owner required by the SQLite foreign key.
 - HTTP lifecycle tests were moved into a Vitest-discovered test directory; they now execute instead of being silently excluded.
+- Added `src/server/remotePlatformLiveHttp.test.ts`: a real ephemeral loopback listener with a temporary SQLite database successfully served Authorization Server metadata, Protected Resource metadata, and a public-client DCR registration using the ChatGPT callback URI. This is a local HTTP smoke test, not a public HTTPS or ChatGPT sign-in test.
 
 The aggregate `check:fast` and `npm run lint` commands exceeded the remote job runner's 60-second foreground limit. Their relevant constituent checks were run separately as listed above; do not treat the aggregate commands as a single successful run. No successful GitHub Actions run has yet been recorded.
 
 ## Verification limitations
 
 - Development's system Node.js remains 22.24.0, so native Argon2id tests are skipped under the system runtime. A temporary Node.js 24.7.0 binary was used to verify both native Argon2id tests successfully; no global Node.js upgrade was performed. The runtime fails closed on unsupported Node.js versions unless an explicitly supplied Argon2id adapter is provided.
-- No live public HTTPS listener, ChatGPT connector authorization session, DCR callback, token refresh against ChatGPT, or authenticated remote MCP tool call has been completed end-to-end.
-- The current tests validate the configuration parser, storage/security/OAuth primitives, runtime composition, HTTP-starter lifecycle, and `runEager` lifecycle integration. The new `runEager` tests use injected runtime/listener factories; they do not bind a real public socket.
+- No live public HTTPS listener, ChatGPT connector authorization session, token refresh against ChatGPT, or authenticated remote MCP tool call has been completed end-to-end. Local HTTP discovery and DCR were exercised through a real socket; the registered client was not authorized or used to exchange tokens.
+- The current tests validate the configuration parser, storage/security/OAuth primitives, runtime composition, HTTP-starter lifecycle, `runEager` lifecycle integration, and local HTTP discovery/DCR over a real loopback socket. The `runEager` tests use injected runtime/listener factories; the live smoke test binds only an ephemeral loopback socket.
 
 ## Not implemented or not production-ready
 
