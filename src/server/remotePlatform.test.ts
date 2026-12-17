@@ -493,6 +493,13 @@ describe("remote platform SQLite foundation", () => {
 });
 
 describe.skipIf(!supportsNativeArgon2id())("native Node Argon2id adapter", () => {
+  let nativeDirectory: string;
+  beforeEach(async () => {
+    nativeDirectory = await mkdtemp(join(tmpdir(), "rea-native-argon2-"));
+  });
+  afterEach(async () => {
+    await rm(nativeDirectory, { recursive: true, force: true });
+  });
   it("writes a PHC Argon2id hash and verifies only the original password", async () => {
     const argon2id = createNodeArgon2idPort();
     const encoded = await argon2id.hash("a long test password with sufficient entropy");
@@ -505,7 +512,7 @@ describe.skipIf(!supportsNativeArgon2id())("native Node Argon2id adapter", () =>
   });
 
   it.skipIf(!supportsNativeArgon2id())("uses native Argon2id by default for owner and approval setup", async () => {
-    const runtimeDirectory = join(directory, "native-runtime");
+    const runtimeDirectory = join(nativeDirectory, "runtime");
     const runtime = await createRemotePlatformRuntime({
       databasePath: join(runtimeDirectory, "state.sqlite"),
       artifactDirectory: join(runtimeDirectory, "artifacts"),
@@ -527,13 +534,23 @@ describe.skipIf(!supportsNativeArgon2id())("native Node Argon2id adapter", () =>
     }
   });
 
-  it.skipIf(supportsNativeArgon2id())("refuses to start without native or injected Argon2id support", async () => {
+});
+
+describe.skipIf(supportsNativeArgon2id())("remote runtime without native Argon2id", () => {
+  let unsupportedDirectory: string;
+  beforeEach(async () => {
+    unsupportedDirectory = await mkdtemp(join(tmpdir(), "rea-no-native-argon2-"));
+  });
+  afterEach(async () => {
+    await rm(unsupportedDirectory, { recursive: true, force: true });
+  });
+
+  it("refuses to start without native or injected Argon2id support", async () => {
     await expect(createRemotePlatformRuntime({
-      databasePath: join(directory, "unsupported", "state.sqlite"),
-      artifactDirectory: join(directory, "unsupported", "artifacts"),
+      databasePath: join(unsupportedDirectory, "state.sqlite"),
+      artifactDirectory: join(unsupportedDirectory, "artifacts"),
       issuer: "https://unsupported-rea.example.com",
       resource: "https://unsupported-rea.example.com/mcp",
     })).rejects.toThrow("requires Node.js 24.7+");
   });
-
 });
