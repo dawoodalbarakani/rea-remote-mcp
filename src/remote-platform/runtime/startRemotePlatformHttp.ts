@@ -16,7 +16,7 @@ export interface StartRemotePlatformHttpOptions {
   readonly runtime: RemotePlatformRuntimeHandle;
   readonly serverOptions?: Omit<
     NonNullable<Parameters<typeof createServer>[1]>,
-    "remoteOAuthScopes" | "remoteOAuthResourceMetadataUrl"
+    "remoteOAuthScopes" | "remoteOAuthResourceMetadataUrl" | "mcpServer"
   >;
   readonly allowedHosts?: readonly HttpHostname[];
   readonly signal?: AbortSignal;
