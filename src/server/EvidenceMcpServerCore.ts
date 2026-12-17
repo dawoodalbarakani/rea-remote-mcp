@@ -157,7 +157,8 @@ export class EvidenceMcpServerCore extends RequestTrackingMcpServer {
     const normalized = [...new Set(scopes)].sort();
     if (normalized.length === 0) throw new Error("Remote OAuth requires at least one scope");
     const metadataUrl = new URL(resourceMetadataUrl);
-    if (metadataUrl.protocol !== "https:") throw new Error("OAuth resource metadata URL must use HTTPS");
+    const localHttp = metadataUrl.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(metadataUrl.hostname);
+    if (metadataUrl.protocol !== "https:" && !localHttp) throw new Error("OAuth resource metadata URL must use HTTPS outside localhost development");
     this.remoteOAuthScopes = normalized;
     this.remoteOAuthResourceMetadataUrl = metadataUrl.toString();
   }
