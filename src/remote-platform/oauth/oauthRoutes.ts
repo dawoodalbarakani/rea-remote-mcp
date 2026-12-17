@@ -369,24 +369,31 @@ const PUBLIC_MCP_METHODS = new Set([
 const isRecordValue = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const isPublicMcpRequest = async (request: Request): Promise<boolean> => {
+const readMcpMethods = async (request: Request): Promise<readonly string[] | undefined> => {
   if (
     request.method !== "POST" ||
     request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json"
-  ) return false;
+  ) return undefined;
   try {
     const raw = await readTextLimited(request.clone(), 128 * 1024);
     const parsed: unknown = JSON.parse(raw);
     const messages = Array.isArray(parsed) ? parsed : [parsed];
-    return messages.length > 0 && messages.every((message) =>
-      isRecordValue(message) &&
-      typeof message.method === "string" &&
-      PUBLIC_MCP_METHODS.has(message.method),
-    );
+    if (messages.length === 0 || !messages.every((message) =>
+      isRecordValue(message) && typeof message.method === "string"
+    )) return undefined;
+    return messages.map((message) => String((message as Record<string, unknown>).method));
   } catch {
-    return false;
+    return undefined;
   }
 };
+
+const isPublicMcpRequest = async (request: Request): Promise<boolean> => {
+  const methods = await readMcpMethods(request);
+  return methods !== undefined && methods.every((method) => PUBLIC_MCP_METHODS.has(method));
+};
+
+const isToolCallRequest = async (request: Request): Promise<boolean> =>
+  (await readMcpMethods(request))?.every((method) => method === "tools/call") ?? false;
 
 /**
  * Authenticates protected MCP requests and leaves only initialization/list
@@ -423,8 +430,9 @@ export const createMcpBearerAuthenticator = (
 
   return async (request) => {
     const publicMethod = await isPublicMcpRequest(request);
+    const toolCall = await isToolCallRequest(request);
     const hasBearer = request.headers.has("authorization");
-    if (publicMethod && !hasBearer) return undefined;
+    if ((publicMethod || toolCall) && !hasBearer) return undefined;
     return gate(request);
   };
 };
