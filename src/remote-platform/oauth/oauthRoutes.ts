@@ -1,5 +1,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { StreamableHttpRoute } from "../../server/http/serveStreamableHttp.js";
+import { requireBearerAuth, OAuthError as McpOAuthError, OAuthErrorCode } from "@modelcontextprotocol/server";
+import type { AuthInfo } from "@modelcontextprotocol/server";
 import { OAuthAuthorizationServer, OAuthError } from "./oauthAuthorizationServer.js";
 
 const OAUTH_CSRF_COOKIE = "rea_oauth_csrf";
@@ -354,46 +356,75 @@ export interface McpBearerAuthenticatorOptions {
   readonly resourceMetadataUrl: string;
 }
 
+const PUBLIC_MCP_METHODS = new Set([
+  "initialize",
+  "notifications/initialized",
+  "ping",
+  "tools/list",
+  "resources/list",
+  "resources/templates/list",
+  "prompts/list",
+]);
+
+const isRecordValue = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const isPublicMcpRequest = async (request: Request): Promise<boolean> => {
+  if (
+    request.method !== "POST" ||
+    request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json"
+  ) return false;
+  try {
+    const raw = await readTextLimited(request.clone(), 128 * 1024);
+    const parsed: unknown = JSON.parse(raw);
+    const messages = Array.isArray(parsed) ? parsed : [parsed];
+    return messages.length > 0 && messages.every((message) =>
+      isRecordValue(message) &&
+      typeof message.method === "string" &&
+      PUBLIC_MCP_METHODS.has(message.method),
+    );
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Authenticates protected MCP requests and leaves only initialization/list
+ * methods anonymous so ChatGPT can discover per-tool OAuth security schemes.
+ * Verified AuthInfo is passed into the transport; each tool's scope challenge
+ * then performs the rea:read + rea:execute step-up before execution.
+ */
 export const createMcpBearerAuthenticator = (
   options: McpBearerAuthenticatorOptions,
-): ((request: Request) => Response | undefined) => {
+): ((request: Request) => Promise<AuthInfo | Response | undefined>) => {
   const resource = new URL(options.resource).toString().replace(/\/$/u, "");
-  const challenge = `Bearer resource_metadata="${options.resourceMetadataUrl}"`;
-  return (request) => {
-    const authorization = request.headers.get("authorization") ?? "";
-    const match = /^Bearer ([A-Za-z0-9_-]{40,60})$/iu.exec(authorization);
-    if (!match?.[1]) {
-      return new Response(null, {
-        status: 401,
-        headers: {
-          "www-authenticate": challenge,
-          "cache-control": "no-store",
-        },
-      });
-    }
-    try {
-      const token = options.service.authenticateAccessToken(match[1], resource);
-      if (!token.scope.includes("rea:read")) {
-        return Response.json(
-          { error: "insufficient_scope", error_description: "rea:read scope is required" },
-          {
-            status: 403,
-            headers: {
-              "www-authenticate": `${challenge}, error="insufficient_scope", scope="rea:read"`,
-              "cache-control": "no-store",
-            },
-          },
-        );
-      }
-      return undefined;
-    } catch {
-      return new Response(null, {
-        status: 401,
-        headers: {
-          "www-authenticate": `${challenge}, error="invalid_token"`,
-          "cache-control": "no-store",
-        },
-      });
-    }
+  const gate = requireBearerAuth({
+    verifier: {
+      async verifyAccessToken(token: string): Promise<AuthInfo> {
+        try {
+          const verified = options.service.authenticateAccessToken(token, resource);
+          return {
+            token,
+            clientId: verified.clientId,
+            scopes: verified.scope,
+            expiresAt: Math.floor(Date.parse(verified.expiresAt) / 1000),
+            resource: new URL(verified.resource),
+          };
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "Access token is invalid";
+          throw new McpOAuthError(OAuthErrorCode.InvalidToken, message);
+        }
+      },
+    },
+    requiredScopes: ["rea:read"],
+    expectedResource: new URL(resource),
+    resourceMetadataUrl: options.resourceMetadataUrl,
+  });
+
+  return async (request) => {
+    const publicMethod = await isPublicMcpRequest(request);
+    const hasBearer = request.headers.has("authorization");
+    if (publicMethod && !hasBearer) return undefined;
+    return gate(request);
   };
 };
