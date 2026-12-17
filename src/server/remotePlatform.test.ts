@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ApprovalKeyService, OwnerSetupService } from "../remote-platform/security/ownerSetup.js";
 import { OwnerSessionService } from "../remote-platform/security/ownerSessions.js";
 import { JobRepository } from "../remote-platform/jobs/jobRepository.js";
+import { JobWorker } from "../remote-platform/jobs/jobWorker.js";
 import { SqliteStore } from "../remote-platform/storage/sqliteStore.js";
 import { ArtifactStore } from "../remote-platform/artifacts/artifactStore.js";
 
@@ -158,6 +159,27 @@ describe("remote platform SQLite foundation", () => {
 
     sessions.revoke(session.token);
     expect(sessions.authenticate(session.token)).toBe(false);
+  });
+
+  it("runs bounded jobs and marks active work cancelled on shutdown", async () => {
+    const jobs = new JobRepository(store);
+    const job = jobs.create({
+      operation: "inspect_artifact",
+      parameters: {},
+    });
+    const shutdown = new AbortController();
+    const worker = new JobWorker(
+      jobs,
+      {
+        async execute() {
+          shutdown.abort();
+        },
+      },
+      { concurrency: 1, pollIntervalMs: 100 },
+    );
+
+    await worker.run(shutdown.signal);
+    expect(jobs.get(job.id).status).toBe("cancelled");
   });
 
 });
