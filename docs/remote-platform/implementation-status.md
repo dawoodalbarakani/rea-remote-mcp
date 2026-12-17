@@ -36,7 +36,7 @@ Branch: `feature/remote-mcp-platform`
 - Remote listener shutdown is joined to the existing REA shutdown lifecycle, including prepare-shutdown and cleanup error aggregation. If local transport startup fails after the remote listener starts, shutdown closes both.
 - Enabling the remote platform bypasses the deferred startup fast path so configuration and lifecycle integration cannot be skipped.
 - `REA_REMOTE_PLATFORM_ALLOWED_HOSTS` supports comma-separated host/IP allowlists for non-loopback binds. The listener still applies its existing Host/Origin protections.
-- Configuration is disabled by default. When enabled, the listener requires explicit issuer/resource URLs, port, and absolute SQLite/artifact paths.
+- Configuration is disabled by default. When enabled, the listener requires HTTPS issuer/resource URLs on the same origin, port, and absolute SQLite/artifact paths. `REA_REMOTE_PLATFORM_ALLOWED_HOSTS` is available for non-loopback binding; cookies are always marked Secure.
 - Integration is committed but not typechecked or test-executed. End-to-end OAuth/ChatGPT connector validation and public reverse-proxy deployment remain outstanding.
 
 ## Important integration boundary
