@@ -503,4 +503,37 @@ describe.skipIf(!supportsNativeArgon2id())("native Node Argon2id adapter", () =>
     await expect(argon2id.verify("not-a-phc-hash", "a different password"))
       .resolves.toBe(false);
   });
+
+  it.skipIf(!supportsNativeArgon2id())("uses native Argon2id by default for owner and approval setup", async () => {
+    const runtimeDirectory = join(directory, "native-runtime");
+    const runtime = await createRemotePlatformRuntime({
+      databasePath: join(runtimeDirectory, "state.sqlite"),
+      artifactDirectory: join(runtimeDirectory, "artifacts"),
+      issuer: "https://native-rea.example.com",
+      resource: "https://native-rea.example.com/mcp",
+    });
+    try {
+      await runtime.initialSetup.initialize({
+        username: "owner",
+        password: "a sufficiently long owner password",
+        approvalKey: "123456789",
+      });
+      await expect(
+        runtime.ownerSetup.verifyCredentials("owner", "a sufficiently long owner password"),
+      ).resolves.toBe(true);
+      await expect(runtime.approvalKeys.verify("123456789")).resolves.toBe(true);
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  it.skipIf(supportsNativeArgon2id())("refuses to start without native or injected Argon2id support", async () => {
+    await expect(createRemotePlatformRuntime({
+      databasePath: join(directory, "unsupported", "state.sqlite"),
+      artifactDirectory: join(directory, "unsupported", "artifacts"),
+      issuer: "https://unsupported-rea.example.com",
+      resource: "https://unsupported-rea.example.com/mcp",
+    })).rejects.toThrow("requires Node.js 24.7+");
+  });
+
 });
