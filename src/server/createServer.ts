@@ -87,6 +87,7 @@ export interface CreateServerOptions extends CapabilityServiceOptions {
     | ManagedBinarySessionPort
     | Promise<ManagedBinarySessionPort>;
   readonly host?: HostPlatform;
+  readonly remoteOAuthScopes?: readonly string[];
 }
 
 const createMcpServer = (
@@ -272,6 +273,9 @@ export const createServer = (
       environment.REA_MCP_MAX_INPUT_ELEMENTS,
       environment.REA_MCP_TOOLS_LIST_PAGE_BYTES,
     );
+  if (options.remoteOAuthScopes !== undefined) {
+    server.enableRemoteOAuth(options.remoteOAuthScopes);
+  }
   server.analysisSettings = analysisSettings;
   if (options.mcpServer !== undefined) {
     server.attachRuntime(
