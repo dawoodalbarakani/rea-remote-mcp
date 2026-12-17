@@ -6,7 +6,6 @@ import {
   originValidationResponse,
   readRequestBody,
   WebStandardStreamableHTTPServerTransport,
-  type AuthInfo,
   type McpServer,
   type McpRequestContext,
   type Server,
@@ -19,6 +18,8 @@ import {
 } from "node:http";
 import { isIPv4, type AddressInfo } from "node:net";
 import type { Logger } from "pino";
+
+type McpMcpAuthInfo = NonNullable<McpRequestContext["authInfo"]>;
 import {
   normalizeHttpHostname,
   type HttpHostname,
@@ -67,7 +68,7 @@ export interface ServeStreamableHttpOptions {
   readonly sessionDrainTimeoutMs?: number;
   readonly maxConcurrentDispatches?: number;
   readonly routes?: readonly StreamableHttpRoute[];
-  readonly authorizeMcpRequest?: (request: Request) => AuthInfo | Response | undefined | Promise<AuthInfo | Response | undefined>;
+  readonly authorizeMcpRequest?: (request: Request) => McpAuthInfo | Response | undefined | Promise<McpAuthInfo | Response | undefined>;
   readonly logger?: Logger;
   readonly onerror?: (error: StreamableHttpListenError) => void;
   readonly closeInstance?: boolean;
@@ -227,7 +228,7 @@ class LiveSession {
     };
   }
 
-  handle(request: Request, authInfo?: AuthInfo): Promise<Response> {
+  handle(request: Request, authInfo?: McpAuthInfo): Promise<Response> {
     if (this.#closed) return Promise.resolve(SESSION_NOT_FOUND());
     if (request.method === "DELETE")
       return this.transport.handleRequest(request, authInfo === undefined ? undefined : { authInfo });
@@ -309,7 +310,7 @@ export class McpSessionSlot {
     protocol.onclose = this.#shutdownHook;
   }
 
-  async handle(request: Request, authInfo?: AuthInfo): Promise<Response> {
+  async handle(request: Request, authInfo?: McpAuthInfo): Promise<Response> {
     try {
       return await this.#handle(request, authInfo);
     } catch (cause: unknown) {
@@ -318,7 +319,7 @@ export class McpSessionSlot {
     }
   }
 
-  async #handle(request: Request, authInfo?: AuthInfo): Promise<Response> {
+  async #handle(request: Request, authInfo?: McpAuthInfo): Promise<Response> {
     if (this.#closed) return SHUTTING_DOWN();
     if (request.headers.has("mcp-session-id")) return this.#presented(request, authInfo);
     const initialization = await classifyInitializePost(request);
@@ -333,7 +334,7 @@ export class McpSessionSlot {
     return this.#useCurrent(request, authInfo);
   }
 
-  #enqueueInitialize(request: Request, authInfo?: AuthInfo): Promise<Response> {
+  #enqueueInitialize(request: Request, authInfo?: McpAuthInfo): Promise<Response> {
     const previous = this.#handover;
     let release = (): void => undefined;
     const gate = new Promise<void>((resolve) => {
@@ -347,7 +348,7 @@ export class McpSessionSlot {
     return settled.then(() => this.#openInitialize(request, authInfo)).finally(release);
   }
 
-  async #openInitialize(request: Request, authInfo?: AuthInfo): Promise<Response> {
+  async #openInitialize(request: Request, authInfo?: McpAuthInfo): Promise<Response> {
     if (this.#closed) return SHUTTING_DOWN();
     if (this.#draining) await this.#live?.transport.close();
     if (this.#closed) return SHUTTING_DOWN();
@@ -360,7 +361,7 @@ export class McpSessionSlot {
     return this.#useCurrent(request, authInfo);
   }
 
-  async #useCurrent(request: Request, authInfo?: AuthInfo): Promise<Response> {
+  async #useCurrent(request: Request, authInfo?: McpAuthInfo): Promise<Response> {
     if (this.#draining) await this.#live?.transport.close();
     if (this.#closed) return SHUTTING_DOWN();
     const session = await this.#current();
@@ -368,7 +369,7 @@ export class McpSessionSlot {
     return session.handle(request, authInfo);
   }
 
-  async #presented(request: Request, authInfo?: AuthInfo): Promise<Response> {
+  async #presented(request: Request, authInfo?: McpAuthInfo): Promise<Response> {
     const presented = request.headers.get("mcp-session-id");
     const matches = (
       session: LiveSession | undefined,
