@@ -182,6 +182,27 @@ export const createOwnerAuthRoutes = (
     },
     {
       method: "GET",
+      path: "/dashboard",
+      handle: (request) => {
+        if (!createOwnerSessionAuthenticator(options.sessions)(request)) {
+          const login = new URL("/login", issuer);
+          login.searchParams.set("return_to", "/dashboard");
+          return Response.redirect(login, 302);
+        }
+        const csrf = issueCsrf(secure);
+        const response = page("لوحة تحكم REA", `
+          <p>مرحباً بك في بيئة REA الخاصة.</p>
+          <section><h2>خادم MCP</h2><p><code>/mcp</code></p><p class="muted">اتصال ChatGPT يستخدم OAuth 2.1 وPKCE؛ لا حاجة إلى مفتاح OpenAI API.</p></section>
+          <section><h2>اكتشاف OAuth</h2><p><a href="/.well-known/oauth-authorization-server">Authorization Server Metadata</a></p><p><a href="/.well-known/oauth-protected-resource/mcp">Protected Resource Metadata</a></p></section>
+          <section><h2>الأمان</h2><p>وضع مستخدم واحد. مفتاح الموافقة منفصل عن تسجيل الدخول ورموز OAuth.</p></section>
+          <form method="post" action="/logout"><input type="hidden" name="csrf" value="${csrf.token}"><button type="submit">تسجيل الخروج</button></form>
+        `);
+        response.headers.append("set-cookie", csrf.cookie);
+        return response;
+      },
+    },
+    {
+      method: "GET",
       path: "/login",
       handle: (request) => {
         if (!options.setup.isConfigured()) return Response.redirect(new URL("/setup", issuer), 302);
