@@ -8,6 +8,7 @@ import { ApprovalKeyService, OwnerSetupService } from "../remote-platform/securi
 import { OwnerSessionService } from "../remote-platform/security/ownerSessions.js";
 import { InitialSetupService } from "../remote-platform/security/initialSetup.js";
 import { createOwnerAuthRoutes } from "../remote-platform/security/ownerAuthRoutes.js";
+import { createRemotePlatformRuntime } from "../remote-platform/runtime/createRemotePlatformRuntime.js";
 import { JobRepository } from "../remote-platform/jobs/jobRepository.js";
 import { JobWorker } from "../remote-platform/jobs/jobWorker.js";
 import { SqliteStore } from "../remote-platform/storage/sqliteStore.js";
@@ -463,6 +464,29 @@ describe("remote platform SQLite foundation", () => {
       parameters: { fileId: "artifact-2" },
       idempotencyKey: "request-123",
     })).toThrow("different job request");
+  });
+
+  it("composes the remote platform runtime without external AI credentials", async () => {
+    const runtime = await createRemotePlatformRuntime({
+      databasePath: join(directory, "runtime", "state.sqlite"),
+      artifactDirectory: join(directory, "runtime", "artifacts"),
+      issuer: "https://rea.example.com",
+      resource: "https://rea.example.com/mcp",
+      argon2id: {
+        async hash(value) {
+          return `argon2-test:${value}`;
+        },
+        async verify(encodedHash, value) {
+          return encodedHash === `argon2-test:${value}`;
+        },
+      },
+    });
+
+    expect(runtime.http.routes.map((route) => route.path)).toContain("/setup");
+    expect(runtime.http.routes.map((route) => route.path)).toContain("/oauth/token");
+    expect(runtime.http.remoteOAuthScopes).toEqual(["rea:read", "rea:execute"]);
+    expect(runtime.jobs).toBeInstanceOf(JobRepository);
+    await runtime.close();
   });
 
 });
