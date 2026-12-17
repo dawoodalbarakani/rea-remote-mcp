@@ -66,6 +66,10 @@ export class OwnerSetupService {
   }
 
   async verifyCredentials(username: string, password: string): Promise<boolean> {
+    if (password.length === 0 || password.length > 256) {
+      await this.passwords.hash("invalid-credential-timing-equalizer");
+      return false;
+    }
     const row = this.store.database
       .prepare("SELECT username, password_hash FROM owner WHERE id = 'owner'")
       .get() as { username: string; password_hash: string } | undefined;
