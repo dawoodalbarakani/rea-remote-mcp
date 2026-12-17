@@ -138,4 +138,25 @@ describe("remote platform SQLite foundation", () => {
     ).rejects.toThrow("size limit");
   });
 
+  it("creates hashed opaque owner sessions and supports revocation", async () => {
+    const owners = new OwnerSetupService(store, new TestHasher());
+    await owners.createOwner({
+      username: "owner",
+      password: "a-long-test-password-123",
+    });
+    const sessions = new OwnerSessionService(store);
+    const session = sessions.create();
+
+    expect(session.token).toMatch(/^[A-Za-z0-9_-]{40,60}$/u);
+    expect(sessions.authenticate(session.token)).toBe(true);
+
+    const persisted = store.database
+      .prepare("SELECT id_hash FROM auth_sessions")
+      .get() as { id_hash: string };
+    expect(persisted.id_hash).not.toBe(session.token);
+
+    sessions.revoke(session.token);
+    expect(sessions.authenticate(session.token)).toBe(false);
+  });
+
 });
