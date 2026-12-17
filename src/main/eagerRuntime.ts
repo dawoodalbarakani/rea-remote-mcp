@@ -85,7 +85,10 @@ export const runEager = async (
         );
         if (failures.length === 1) throw failures[0];
         if (failures.length > 1) {
-          throw new AggregateError(failures, "Multiple HTTP transport cleanup operations failed");
+          throw new AggregateError(
+            failures,
+            "Multiple HTTP transport cleanup operations failed",
+          );
         }
       },
     },
@@ -153,7 +156,7 @@ export const runEager = async (
           artifactDirectory: remoteConfig.config.artifactDirectory,
           issuer: remoteConfig.config.issuer,
           resource: remoteConfig.config.resource,
-          secureCookies: new URL(remoteConfig.config.issuer).protocol === "https:",
+          secureCookies: true,
         });
         remoteTransport = await startRemotePlatformHttp({
           host: remoteConfig.config.host,
