@@ -12,6 +12,7 @@ import {
   InitialSetupService,
 } from "../security/initialSetup.js";
 import { OwnerSessionService } from "../security/ownerSessions.js";
+import { createNodeArgon2idPort, supportsNativeArgon2id } from "../security/nodeArgon2id.js";
 import { SqliteStore } from "../storage/sqliteStore.js";
 
 export interface RemotePlatformRuntimeOptions {
@@ -19,7 +20,7 @@ export interface RemotePlatformRuntimeOptions {
   readonly artifactDirectory: string;
   readonly issuer: string;
   readonly resource: string;
-  readonly argon2id: {
+  readonly argon2id?: {
     hash(password: string): Promise<string>;
     verify(encodedHash: string, password: string): Promise<boolean>;
   };
@@ -36,10 +37,17 @@ export const createRemotePlatformRuntime = async (
     throw new Error("OAuth issuer and MCP resource must share the same origin");
   }
 
+  const argon2id = options.argon2id ?? createNodeArgon2idPort();
+  if (!options.argon2id && !supportsNativeArgon2id()) {
+    throw new Error(
+      "Remote platform requires Node.js 24.7+ for native Argon2id, or an explicitly supplied Argon2id adapter",
+    );
+  }
+
   const store = await SqliteStore.open({ filename: options.databasePath });
   try {
-    const passwordHasher = new Argon2idPasswordHasher(options.argon2id);
-    const approvalHasher = new Argon2idApprovalHasher(options.argon2id);
+    const passwordHasher = new Argon2idPasswordHasher(argon2id);
+    const approvalHasher = new Argon2idApprovalHasher(argon2id);
     const ownerSetup = new OwnerSetupService(store, passwordHasher);
     const initialSetup = new InitialSetupService(
       store,
