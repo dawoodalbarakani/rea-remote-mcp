@@ -79,7 +79,14 @@ export const runEager = async (
         const results = await Promise.allSettled([
           transport?.handle.close(),
           remoteTransport?.close(),
-        ]);\n        const failures = results.flatMap((result) =>\n          result.status === "rejected" ? [result.reason] : [],\n        );\n        if (failures.length === 1) throw failures[0];\n        if (failures.length > 1) {\n          throw new AggregateError(failures, "Multiple HTTP transport cleanup operations failed");\n        }
+        ]);
+        const failures = results.flatMap((result) =>
+          result.status === "rejected" ? [result.reason] : [],
+        );
+        if (failures.length === 1) throw failures[0];
+        if (failures.length > 1) {
+          throw new AggregateError(failures, "Multiple HTTP transport cleanup operations failed");
+        }
       },
     },
     closeAndroid: async () => {
