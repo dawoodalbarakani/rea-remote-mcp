@@ -135,6 +135,42 @@ export const runEager = async (
     );
     if (!opened.ok) exitCode = opened.exitCode;
     else if (!startup.signal.aborted) {
+      if (remoteConfig.enabled) {
+        const [{ createRemotePlatformRuntime }, { startRemotePlatformHttp }] =
+          await Promise.all([
+            import("../remote-platform/runtime/createRemotePlatformRuntime.js"),
+            import("../remote-platform/runtime/startRemotePlatformHttp.js"),
+          ]);
+        const remoteRuntime = await createRemotePlatformRuntime({
+          databasePath: remoteConfig.config.databasePath,
+          artifactDirectory: remoteConfig.config.artifactDirectory,
+          issuer: remoteConfig.config.issuer,
+          resource: remoteConfig.config.resource,
+          secureCookies: new URL(remoteConfig.config.issuer).protocol === "https:",
+        });
+        remoteTransport = await startRemotePlatformHttp({
+          host: remoteConfig.config.host,
+          port: remoteConfig.config.port,
+          source: { kind: "session", session },
+          runtime: remoteRuntime,
+          signal: startup.signal,
+          logger: serverLogger,
+          serverOptions: {
+            environment,
+            providerEnvironment: environment,
+            analysisSettings,
+            logger: serverLogger,
+            delivery: createToolResultDelivery(
+              config.value.mcpMaxResponseBytes,
+              environment,
+            ),
+          },
+        });
+        serverLogger.info(
+          { url: remoteTransport.url },
+          "Remote MCP platform listening",
+        );
+      }
       const started = await startMcpTransport(
         {
           ...dependencies,
