@@ -297,6 +297,18 @@ describe("remote platform SQLite foundation", () => {
     }));
     expect(anonymousList).toBeUndefined();
 
+    const unauthenticatedToolCall = await authenticate(new Request(resource, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: { name: "inspect_artifact", arguments: {} },
+      }),
+    }));
+    expect(unauthenticatedToolCall).toBeUndefined();
+
     const missing = await authenticate(new Request(resource));
     expect(missing).toBeInstanceOf(Response);
     if (!(missing instanceof Response)) throw new Error("Expected bearer challenge response");
