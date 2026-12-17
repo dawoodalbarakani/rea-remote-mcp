@@ -38,22 +38,44 @@ export class JobRepository {
     if (!/^[a-z][a-z0-9_.-]{1,95}$/u.test(input.operation)) {
       throw new Error("Invalid operation identifier");
     }
+    if (input.idempotencyKey !== undefined &&
+        (input.idempotencyKey.length === 0 || input.idempotencyKey.length > 128)) {
+      throw new Error("Idempotency key must contain 1-128 characters");
+    }
     const serialized = JSON.stringify(input.parameters);
     if (Buffer.byteLength(serialized, "utf8") > 256 * 1024) {
       throw new Error("Job input exceeds the 256 KiB limit");
     }
-    const now = new Date().toISOString();
-    const id = randomUUID();
-    this.store.database
-      .prepare("INSERT INTO jobs(id, owner_id, operation, input_json, status, idempotency_key, created_at) VALUES (?, 'owner', ?, ?, 'queued', ?, ?)")
-      .run(id, input.operation, serialized, input.idempotencyKey ?? null, now);
-    this.store.audit({
-      actor: "owner",
-      eventType: "job.created",
-      subjectId: id,
-      details: { operation: input.operation },
+    return this.store.transaction(() => {
+      if (input.idempotencyKey !== undefined) {
+        const existing = this.store.database
+          .prepare("SELECT id, operation, input_json FROM jobs WHERE owner_id = 'owner' AND idempotency_key = ?")
+          .get(input.idempotencyKey) as {
+            id: string;
+            operation: string;
+            input_json: string;
+          } | undefined;
+        if (existing) {
+          if (existing.operation !== input.operation || existing.input_json !== serialized) {
+            throw new Error("Idempotency key was already used for a different job request");
+          }
+          return this.get(existing.id);
+        }
+      }
+
+      const now = new Date().toISOString();
+      const id = randomUUID();
+      this.store.database
+        .prepare("INSERT INTO jobs(id, owner_id, operation, input_json, status, idempotency_key, created_at) VALUES (?, 'owner', ?, ?, 'queued', ?, ?)")
+        .run(id, input.operation, serialized, input.idempotencyKey ?? null, now);
+      this.store.audit({
+        actor: "owner",
+        eventType: "job.created",
+        subjectId: id,
+        details: { operation: input.operation },
+      });
+      return this.get(id);
     });
-    return this.get(id);
   }
 
   claimNext(): RemoteJob | undefined {
