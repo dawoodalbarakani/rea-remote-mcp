@@ -43,3 +43,4 @@ export { createRemotePlatformRuntime } from "./remote-platform/runtime/createRem
 export type { RemotePlatformRuntimeOptions } from "./remote-platform/runtime/createRemotePlatformRuntime.js";
 export { startRemotePlatformHttp } from "./remote-platform/runtime/startRemotePlatformHttp.js";
 export type { RemotePlatformRuntimeHandle, StartRemotePlatformHttpOptions } from "./remote-platform/runtime/startRemotePlatformHttp.js";
+export { createNodeArgon2idPort, supportsNativeArgon2id } from "./remote-platform/security/nodeArgon2id.js";
