@@ -20,9 +20,21 @@ export class SqliteStore {
   static async open(options: SqliteStoreOptions): Promise<SqliteStore> {
     const filename = resolve(options.filename);
     await mkdir(dirname(filename), { recursive: true, mode: 0o700 });
-    const parent = await lstat(dirname(filename));
+    const parentPath = dirname(filename);
+    const parent = await lstat(parentPath);
     if (!parent.isDirectory() || parent.isSymbolicLink()) {
       throw new Error("SQLite parent path must be a real directory");
+    }
+    await chmod(parentPath, 0o700);
+    try {
+      const existing = await lstat(filename);
+      if (existing.isSymbolicLink() || !existing.isFile()) {
+        throw new Error("SQLite database path must be a regular file, not a symlink");
+      }
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) {
+        throw error;
+      }
     }
     const database = new DatabaseSync(filename);
     const store = new SqliteStore(database);
