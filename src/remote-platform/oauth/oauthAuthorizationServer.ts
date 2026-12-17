@@ -337,7 +337,7 @@ export class OAuthAuthorizationServer {
     clientId: string,
     scope: string,
     resource: string,
-    familyId = randomUUID(),
+    familyId: string = randomUUID(),
   ): OAuthTokenResponse {
     const accessToken = randomToken();
     const refreshToken = randomToken();
