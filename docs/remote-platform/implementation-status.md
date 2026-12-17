@@ -53,3 +53,6 @@ No Coolify server, deployment, production environment, or upstream `morluto/rea`
 - ChatGPT should therefore register a client and provide its exact callback URI in DCR metadata. The server does not hard-code a callback URI; use the exact redirect URI shown in the ChatGPT MCP connection setup UI.
 - A successful MCP connection still requires composition to wire the bearer guard into `serveStreamableHttp`, issue owner session cookies, and add MCP tool-level `securitySchemes` / OAuth challenge metadata. Those integration items are not yet complete.
 - Do not expose this branch publicly until those remaining items and end-to-end connector tests pass.
+
+
+Native password hashing implementation and runtime constraints are documented in `docs/remote-platform/runtime.md`. The native Argon2id tests are authored but have not yet been executed in this environment.
