@@ -19,14 +19,16 @@ Branch: `feature/remote-mcp-platform`
 - Remote mode is disabled by default. `REA_REMOTE_PLATFORM_ENABLED=true` or `1` opts in; incomplete or unsafe configuration fails closed.
 - HTTPS issuer/resource validation, same-origin validation, absolute storage paths, explicit listener port, and optional `REA_REMOTE_PLATFORM_ALLOWED_HOSTS` for non-loopback binds.
 - Registered the remote-platform source unit in the repository's module-boundary architecture map.
+- Added injectable remote-runtime and remote-HTTP starter dependencies to `RuntimeDependencies`, allowing deterministic lifecycle tests without opening real listeners or creating persistent databases.
 
 ## Verification completed on Development
 
 The fork was cloned into a temporary verification directory on the Development host. No production server or Coolify configuration was used.
 
-- Focused Vitest run: **3 files passed; 28 tests passed; 2 skipped**.
+- Focused Vitest run: **4 files passed; 32 tests passed; 2 skipped**.
+  - `src/main/eagerRuntime.test.ts`: 4 passed, including shared-session identity, coordinated shutdown, and cleanup after local transport startup failure.
   - `src/main/remotePlatformConfig.test.ts`: 8 passed.
-  - `src/server/remotePlatform.test.ts`: 17 passed, 2 skipped.
+  - `src/server/remotePlatform.test.ts`: 19 passed, 2 skipped.
   - `src/server/remotePlatformHttpLifecycle.test.ts`: 3 passed.
 - Main TypeScript project check: `node scripts/run-typescript.mjs --noEmit` passed.
 - Scripts TypeScript project check: `node scripts/run-typescript.mjs --noEmit -p tsconfig.scripts.json` passed.
@@ -43,7 +45,7 @@ The aggregate `check:fast` and `npm run lint` commands exceeded the remote job r
 
 - Development currently runs Node.js 22.24.0. Native Argon2id-specific tests are skipped on this runtime; the runtime fails closed unless native Argon2id is available or an explicitly supplied Argon2id adapter is provided. Runtime composition tests use an injected test adapter.
 - No live public HTTPS listener, ChatGPT connector authorization session, DCR callback, token refresh against ChatGPT, or authenticated remote MCP tool call has been completed end-to-end.
-- The current tests validate the configuration parser, storage/security/OAuth primitives, runtime composition, and HTTP-starter lifecycle. A dedicated `runEager` lifecycle integration test is still needed.
+- The current tests validate the configuration parser, storage/security/OAuth primitives, runtime composition, HTTP-starter lifecycle, and `runEager` lifecycle integration. The new `runEager` tests use injected runtime/listener factories; they do not bind a real public socket.
 
 ## Not implemented or not production-ready
 
