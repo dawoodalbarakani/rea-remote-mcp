@@ -158,6 +158,9 @@ export const runEager = async (
         remoteTransport = await startRemotePlatformHttp({
           host: remoteConfig.config.host,
           port: remoteConfig.config.port,
+          ...(remoteConfig.config.allowedHosts === undefined
+            ? {}
+            : { allowedHosts: remoteConfig.config.allowedHosts }),
           source: { kind: "session", session },
           runtime: remoteRuntime,
           signal: startup.signal,
