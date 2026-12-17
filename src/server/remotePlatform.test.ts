@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ApprovalKeyService, OwnerSetupService } from "../remote-platform/security/ownerSetup.js";
 import { JobRepository } from "../remote-platform/jobs/jobRepository.js";
 import { SqliteStore } from "../remote-platform/storage/sqliteStore.js";
+import { ArtifactStore } from "../remote-platform/artifacts/artifactStore.js";
 
 class TestHasher {
   async hash(value: string): Promise<string> {
@@ -104,4 +105,37 @@ describe("remote platform SQLite foundation", () => {
       }),
     ).toThrow("256 KiB");
   });
+  it("stores artifacts privately and verifies their content digest", async () => {
+    const jobs = new JobRepository(store);
+    const job = jobs.create({
+      operation: "inspect_artifact",
+      parameters: {},
+    });
+    const artifacts = await ArtifactStore.open(store, {
+      directory: join(directory, "private-artifacts"),
+      maxArtifactBytes: 1024,
+    });
+    const metadata = await artifacts.put({
+      jobId: job.id,
+      filename: "../../report.json",
+      mediaType: "application/json; charset=utf-8",
+      bytes: Buffer.from('{"safe":true}', "utf8"),
+    });
+
+    expect(metadata.filename).toBe(".._.._report.json");
+    expect(metadata.byteLength).toBe(13);
+    const stored = await artifacts.read(metadata.id);
+    expect(stored.bytes.toString("utf8")).toBe('{"safe":true}');
+    expect(stored.metadata.sha256).toBe(metadata.sha256);
+
+    await expect(
+      artifacts.put({
+        jobId: job.id,
+        filename: "large.bin",
+        mediaType: "application/octet-stream",
+        bytes: Buffer.alloc(2048),
+      }),
+    ).rejects.toThrow("size limit");
+  });
+
 });
