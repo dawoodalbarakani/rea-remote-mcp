@@ -242,42 +242,6 @@ export class ApprovalKeyService {
     });
   }
 
-  async #verifyWithinTransaction(key: string): Promise<boolean> {
-    const row = this.store.database
-      .prepare("SELECT argon2id_hash, failed_attempts, locked_until FROM approval_key WHERE id = 'active'")
-      .get() as { argon2id_hash: string; failed_attempts: number; locked_until: string | null } | undefined;
-    if (!row) throw new Error("Approval Access Key is not configured");
-    const now = Date.now();
-    if (row.locked_until && Date.parse(row.locked_until) > now) return false;
-
-    const validFormat = /^\d{9}$/u.test(key);
-    const matches = await this.hasher.verify(
-      validFormat ? key : "000000000",
-      row.argon2id_hash,
-    );
-    const verified = validFormat && matches;
-    if (verified) {
-      this.store.database
-        .prepare("UPDATE approval_key SET failed_attempts = 0, locked_until = NULL WHERE id = 'active'")
-        .run();
-      this.store.audit({ actor: "owner", eventType: "approval_key.verified" });
-      return true;
-    }
-
-    const failures = row.failed_attempts + 1;
-    const lockedUntil = failures >= this.maxFailures
-      ? new Date(now + this.lockoutMs).toISOString()
-      : null;
-    this.store.database
-      .prepare("UPDATE approval_key SET failed_attempts = ?, locked_until = ? WHERE id = 'active'")
-      .run(failures, lockedUntil);
-    this.store.audit({
-      actor: "owner",
-      eventType: "approval_key.failed",
-      details: { failures, locked: lockedUntil !== null },
-    });
-    return false;
-  }
 
   #validate(key: string): void {
     if (!/^\d{9}$/u.test(key)) {
