@@ -142,6 +142,26 @@ const issueLiveTokens = async (input: {
   expect(deniedCallback.searchParams.get("state")).toBe(state);
   expect(deniedCallback.searchParams.get("iss")).toBe(issuer);
 
+  const invalidScope = new URLSearchParams(approval);
+  invalidScope.set("scope", "rea:unknown");
+  const invalidScopeResponse = await fetch(base + "/oauth/authorize", {
+    method: "POST",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      cookie: "rea_owner_session=" + ownerSession.token + "; " + csrfCookie,
+      origin: issuer,
+    },
+    body: invalidScope,
+    redirect: "manual",
+  });
+  expect(invalidScopeResponse.status).toBe(302);
+  const invalidScopeCallback = new URL(
+    invalidScopeResponse.headers.get("location")!,
+  );
+  expect(invalidScopeCallback.searchParams.get("error")).toBe("invalid_scope");
+  expect(invalidScopeCallback.searchParams.get("state")).toBe(state);
+  expect(invalidScopeCallback.searchParams.get("iss")).toBe(issuer);
+
   const tokenResponse = await fetch(`${base}/oauth/token`, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
