@@ -34,8 +34,8 @@ const parseUrl = (value: string, name: string): URL => {
   } catch {
     throw new Error(`${name} must be an absolute URL`);
   }
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    throw new Error(`${name} must use HTTP or HTTPS`);
+  if (parsed.protocol !== "https:") {
+    throw new Error(`${name} must use HTTPS`);
   }
   if (parsed.username || parsed.password || parsed.search || parsed.hash) {
     throw new Error(`${name} must not contain credentials, query, or fragment`);
