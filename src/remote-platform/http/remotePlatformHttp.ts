@@ -11,7 +11,9 @@ import {
   createOAuthRoutes,
 } from "../oauth/oauthRoutes.js";
 import type { StreamableHttpRoute } from "../../../server/http/serveStreamableHttp.js";
-import type { AuthInfo } from "@modelcontextprotocol/server";
+import type { McpRequestContext } from "@modelcontextprotocol/server";
+
+type McpAuthInfo = NonNullable<McpRequestContext["authInfo"]>;
 
 export const REMOTE_MCP_REQUIRED_SCOPES = [
   "rea:read",
@@ -32,7 +34,7 @@ export interface RemotePlatformHttpIntegration {
   readonly routes: readonly StreamableHttpRoute[];
   readonly authorizeMcpRequest: (
     request: Request,
-  ) => Promise<AuthInfo | Response | undefined>;
+  ) => Promise<McpAuthInfo | Response | undefined>;
   readonly remoteOAuthScopes: typeof REMOTE_MCP_REQUIRED_SCOPES;
   readonly remoteOAuthResourceMetadataUrl: string;
 }
