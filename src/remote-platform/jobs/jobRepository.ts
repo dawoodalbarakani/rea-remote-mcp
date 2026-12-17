@@ -93,7 +93,7 @@ export class JobRepository {
       const now = new Date().toISOString();
       const result = this.store.database
         .prepare("UPDATE jobs SET status = 'running', started_at = ? WHERE id = ? AND status = 'queued' AND cancel_requested_at IS NULL")
-        .run(now, row.id);
+        .run(now, String(row.id));
       if (Number(result.changes) !== 1) return undefined;
       this.store.audit({ actor: "worker", eventType: "job.started", subjectId: String(row.id) });
       return this.get(String(row.id));
