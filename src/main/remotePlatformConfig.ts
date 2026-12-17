@@ -1,9 +1,12 @@
 import { isAbsolute } from "node:path";
+import { mcpAllowedHostsTextSchema } from "../config/mcpHttpEndpoint.js";
+import type { HttpHostname } from "../domain/httpHostname.js";
 
 export interface RemotePlatformConfig {
   readonly enabled: true;
   readonly host: string;
   readonly port: number;
+  readonly allowedHosts?: readonly HttpHostname[];
   readonly issuer: string;
   readonly resource: string;
   readonly databasePath: string;
@@ -69,6 +72,14 @@ export const parseRemotePlatformConfig = (
       throw new Error("REA_REMOTE_PLATFORM_PORT must be an integer from 1 to 65535");
     }
 
+    const allowedHostsText = environment.REA_REMOTE_PLATFORM_ALLOWED_HOSTS?.trim();
+    const allowedHosts = allowedHostsText
+      ? mcpAllowedHostsTextSchema.safeParse(allowedHostsText)
+      : undefined;
+    if (allowedHosts !== undefined && !allowedHosts.success) {
+      throw new Error("REA_REMOTE_PLATFORM_ALLOWED_HOSTS must be comma-separated host names or IP addresses without ports or URL components");
+    }
+
     const issuer = parseUrl(
       required(environment, "REA_REMOTE_PLATFORM_ISSUER"),
       "REA_REMOTE_PLATFORM_ISSUER",
@@ -96,6 +107,7 @@ export const parseRemotePlatformConfig = (
         enabled: true,
         host,
         port,
+        ...(allowedHosts?.success ? { allowedHosts: allowedHosts.data } : {}),
         issuer: issuer.toString(),
         resource: resource.toString(),
         databasePath,
