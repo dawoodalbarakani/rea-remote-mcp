@@ -21,7 +21,7 @@ Branch: `feature/remote-mcp-platform`
 - Production Argon2id package adapter and dependency lockfile update (the application requires an injected Argon2id port and deliberately has no weak fallback).
 - Full operational dashboard pages, job/artifact management views, and production visual design system (a minimal Arabic owner landing page exists).
 - A real ChatGPT connector compatibility test.
-- Main application entrypoint wiring for the composed owner/OAuth routes and authenticated Streamable HTTP gateway; REA runtime process supervision.
+- Main application CLI/service entrypoint and lifecycle wiring (the reusable HTTP starter exists); REA runtime process supervision and job-executor adapter.
 - Hybrid remote worker enrollment, signed task leases, and node revocation.
 - Artifact cleanup/retention worker and upload ingress.
 - Container image, health checks, deployment manifests, and Coolify configuration.
