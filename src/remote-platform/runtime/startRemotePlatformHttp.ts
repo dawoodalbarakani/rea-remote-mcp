@@ -29,22 +29,22 @@ export const startRemotePlatformHttp = async (
   let server: Awaited<ReturnType<typeof serveStreamableHttp>>;
   try {
     server = await serveStreamableHttp({
-    host: options.host,
-    port: options.port,
-    ...(options.allowedHosts === undefined
-      ? {}
-      : { allowedHosts: options.allowedHosts }),
-    ...(options.signal === undefined ? {} : { signal: options.signal }),
-    ...(options.logger === undefined ? {} : { logger: options.logger }),
-    routes: options.runtime.http.routes,
-    authorizeMcpRequest: options.runtime.http.authorizeMcpRequest,
-    createMcpServer: () =>
-      createServer(options.source, {
-        ...(options.serverOptions ?? {}),
-        remoteOAuthScopes: options.runtime.http.remoteOAuthScopes,
-        remoteOAuthResourceMetadataUrl:
-          options.runtime.http.remoteOAuthResourceMetadataUrl,
-      }),
+      host: options.host,
+      port: options.port,
+      ...(options.allowedHosts === undefined
+        ? {}
+        : { allowedHosts: options.allowedHosts }),
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+      ...(options.logger === undefined ? {} : { logger: options.logger }),
+      routes: options.runtime.http.routes,
+      authorizeMcpRequest: options.runtime.http.authorizeMcpRequest,
+      createMcpServer: () =>
+        createServer(options.source, {
+          ...(options.serverOptions ?? {}),
+          remoteOAuthScopes: options.runtime.http.remoteOAuthScopes,
+          remoteOAuthResourceMetadataUrl:
+            options.runtime.http.remoteOAuthResourceMetadataUrl,
+        }),
     });
   } catch (error) {
     options.runtime.close();
