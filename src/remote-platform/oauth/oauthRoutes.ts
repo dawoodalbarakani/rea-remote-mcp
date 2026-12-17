@@ -97,7 +97,7 @@ const resourceMetadata = (issuer: string, resource: string) => ({
   resource,
   authorization_servers: [issuer],
   bearer_methods_supported: ["header"],
-  scopes_supported: ["rea:read", "rea:execute"],
+  scopes_supported: ["rea:read", "rea:execute", "offline_access"],
 });
 
 export interface OAuthRouteOptions {
@@ -125,7 +125,7 @@ export const createOAuthRoutes = (options: OAuthRouteOptions): readonly Streamab
     grant_types_supported: ["authorization_code", "refresh_token"],
     code_challenge_methods_supported: ["S256"],
     token_endpoint_auth_methods_supported: ["none"],
-    scopes_supported: ["rea:read", "rea:execute"],
+    scopes_supported: ["rea:read", "rea:execute", "offline_access"],
     service_documentation: "https://github.com/dawoodalbarakani/rea-remote-mcp",
   };
 
@@ -290,7 +290,7 @@ export const createOAuthRoutes = (options: OAuthRouteOptions): readonly Streamab
             redirectUri,
             codeChallenge: required(form, "code_challenge"),
             codeChallengeMethod: required(form, "code_challenge_method"),
-            scope: required(form, "scope"),
+            scope: form.get("scope") ?? "rea:read",
             resource: required(form, "resource"),
           });
           callback.searchParams.set("code", code.code);
