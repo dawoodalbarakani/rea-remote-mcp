@@ -30,7 +30,9 @@ const validRedirectUri = (value: string): boolean => {
     if (url.protocol === "https:") return true;
     return (
       url.protocol === "http:" &&
-      (url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]")
+      (url.hostname === "localhost" ||
+        url.hostname === "127.0.0.1" ||
+        url.hostname === "[::1]")
     );
   } catch {
     return false;
@@ -39,7 +41,9 @@ const validRedirectUri = (value: string): boolean => {
 
 const parseScopes = (value: string): string[] => {
   const requested = value.trim().split(/\s+/u).filter(Boolean);
-  const scopes = [...new Set(requested.length === 0 ? ["rea:read"] : requested)];
+  const scopes = [
+    ...new Set(requested.length === 0 ? ["rea:read"] : requested),
+  ];
   if (scopes.some((scope) => !ALLOWED_SCOPES.has(scope))) {
     throw new OAuthError("invalid_scope", "Requested scope is not supported");
   }
@@ -104,18 +108,35 @@ export class OAuthAuthorizationServer {
     readonly redirectUris: readonly string[];
   }): RegisteredOAuthClient {
     const clientName = input.clientName.trim().slice(0, CLIENT_NAME_MAX);
-    if (!clientName) throw new OAuthError("invalid_client_metadata", "Client name is required");
+    if (!clientName)
+      throw new OAuthError(
+        "invalid_client_metadata",
+        "Client name is required",
+      );
     const redirectUris = [...new Set(input.redirectUris)];
     if (redirectUris.length === 0 || redirectUris.length > 10) {
-      throw new OAuthError("invalid_redirect_uri", "One to ten redirect URIs are required");
+      throw new OAuthError(
+        "invalid_redirect_uri",
+        "One to ten redirect URIs are required",
+      );
     }
     if (redirectUris.some((uri) => !validRedirectUri(uri))) {
-      throw new OAuthError("invalid_redirect_uri", "Redirect URIs must be exact HTTPS URLs (or localhost HTTP)");
+      throw new OAuthError(
+        "invalid_redirect_uri",
+        "Redirect URIs must be exact HTTPS URLs (or localhost HTTP)",
+      );
     }
     const clientId = randomBytes(24).toString("base64url");
     this.store.database
-      .prepare("INSERT INTO oauth_clients(client_id, client_name, redirect_uris_json, created_at) VALUES (?, ?, ?, ?)")
-      .run(clientId, clientName, JSON.stringify(redirectUris), new Date().toISOString());
+      .prepare(
+        "INSERT INTO oauth_clients(client_id, client_name, redirect_uris_json, created_at) VALUES (?, ?, ?, ?)",
+      )
+      .run(
+        clientId,
+        clientName,
+        JSON.stringify(redirectUris),
+        new Date().toISOString(),
+      );
     this.store.audit({
       actor: "oauth",
       eventType: "oauth.client_registered",
@@ -127,9 +148,16 @@ export class OAuthAuthorizationServer {
 
   getClient(clientId: string): RegisteredOAuthClient {
     const row = this.store.database
-      .prepare("SELECT client_id, client_name, redirect_uris_json, revoked_at FROM oauth_clients WHERE client_id = ?")
+      .prepare(
+        "SELECT client_id, client_name, redirect_uris_json, revoked_at FROM oauth_clients WHERE client_id = ?",
+      )
       .get(clientId) as OAuthClientRow | undefined;
-    if (!row || row.revoked_at) throw new OAuthError("invalid_client", "Client is unknown or revoked", 401);
+    if (!row || row.revoked_at)
+      throw new OAuthError(
+        "invalid_client",
+        "Client is unknown or revoked",
+        401,
+      );
     return {
       clientId: row.client_id,
       clientName: row.client_name,
@@ -147,18 +175,36 @@ export class OAuthAuthorizationServer {
   }): { readonly code: string; readonly expiresAt: string } {
     const client = this.getClient(input.clientId);
     if (!client.redirectUris.includes(input.redirectUri)) {
-      throw new OAuthError("invalid_request", "Redirect URI does not exactly match registration");
+      throw new OAuthError(
+        "invalid_request",
+        "Redirect URI does not exactly match registration",
+      );
     }
-    if (input.codeChallengeMethod !== "S256" || !/^[A-Za-z0-9_-]{43}$/u.test(input.codeChallenge)) {
+    if (
+      input.codeChallengeMethod !== "S256" ||
+      !/^[A-Za-z0-9_-]{43}$/u.test(input.codeChallenge)
+    ) {
       throw new OAuthError("invalid_request", "PKCE S256 is required");
     }
     const resource = this.#validateResource(input.resource);
     const scope = parseScopes(input.scope).join(" ");
     const code = randomToken();
-    const expiresAt = new Date(Date.now() + AUTHORIZATION_CODE_TTL_MS).toISOString();
+    const expiresAt = new Date(
+      Date.now() + AUTHORIZATION_CODE_TTL_MS,
+    ).toISOString();
     this.store.database
-      .prepare("INSERT INTO oauth_authorization_codes(code_hash, client_id, redirect_uri, code_challenge, code_challenge_method, scope, resource, expires_at) VALUES (?, ?, ?, ?, 'S256', ?, ?, ?)")
-      .run(sha256(code), input.clientId, input.redirectUri, input.codeChallenge, scope, resource, expiresAt);
+      .prepare(
+        "INSERT INTO oauth_authorization_codes(code_hash, client_id, redirect_uri, code_challenge, code_challenge_method, scope, resource, expires_at) VALUES (?, ?, ?, ?, 'S256', ?, ?, ?)",
+      )
+      .run(
+        sha256(code),
+        input.clientId,
+        input.redirectUri,
+        input.codeChallenge,
+        scope,
+        resource,
+        expiresAt,
+      );
     this.store.audit({
       actor: "owner",
       eventType: "oauth.authorization_code_issued",
@@ -186,15 +232,17 @@ export class OAuthAuthorizationServer {
     const codeHash = sha256(input.code);
     const row = this.store.database
       .prepare("SELECT * FROM oauth_authorization_codes WHERE code_hash = ?")
-      .get(codeHash) as {
-        client_id: string;
-        redirect_uri: string;
-        code_challenge: string;
-        scope: string;
-        resource: string;
-        expires_at: string;
-        consumed_at: string | null;
-      } | undefined;
+      .get(codeHash) as
+      | {
+          client_id: string;
+          redirect_uri: string;
+          code_challenge: string;
+          scope: string;
+          resource: string;
+          expires_at: string;
+          consumed_at: string | null;
+        }
+      | undefined;
     if (
       !row ||
       row.consumed_at ||
@@ -204,17 +252,29 @@ export class OAuthAuthorizationServer {
       row.resource !== this.#validateResource(input.resource) ||
       !equalText(row.code_challenge, verifierChallenge)
     ) {
-      throw new OAuthError("invalid_grant", "Authorization code is invalid, expired, or already used");
+      throw new OAuthError(
+        "invalid_grant",
+        "Authorization code is invalid, expired, or already used",
+      );
     }
 
     return this.store.transaction(() => {
       const consumed = this.store.database
-        .prepare("UPDATE oauth_authorization_codes SET consumed_at = ? WHERE code_hash = ? AND consumed_at IS NULL AND expires_at > ?")
+        .prepare(
+          "UPDATE oauth_authorization_codes SET consumed_at = ? WHERE code_hash = ? AND consumed_at IS NULL AND expires_at > ?",
+        )
         .run(now, codeHash, now);
       if (Number(consumed.changes) !== 1) {
-        throw new OAuthError("invalid_grant", "Authorization code has already been used");
+        throw new OAuthError(
+          "invalid_grant",
+          "Authorization code has already been used",
+        );
       }
-      const tokens = this.#issueTokenPair(input.clientId, row.scope, row.resource);
+      const tokens = this.#issueTokenPair(
+        input.clientId,
+        row.scope,
+        row.resource,
+      );
       this.store.audit({
         actor: "oauth",
         eventType: "oauth.token_pair_issued",
@@ -234,37 +294,54 @@ export class OAuthAuthorizationServer {
     const now = new Date().toISOString();
     const oldHash = sha256(input.refreshToken);
     const row = this.store.database
-      .prepare("SELECT * FROM oauth_tokens WHERE token_hash = ? AND token_type = 'refresh'")
-      .get(oldHash) as {
-        family_id: string;
-        client_id: string;
-        scope: string;
-        resource: string;
-        expires_at: string;
-        revoked_at: string | null;
-      } | undefined;
+      .prepare(
+        "SELECT * FROM oauth_tokens WHERE token_hash = ? AND token_type = 'refresh'",
+      )
+      .get(oldHash) as
+      | {
+          family_id: string;
+          client_id: string;
+          scope: string;
+          resource: string;
+          expires_at: string;
+          revoked_at: string | null;
+        }
+      | undefined;
     if (
       !row ||
       row.client_id !== input.clientId ||
       row.resource !== this.#validateResource(input.resource) ||
       Date.parse(row.expires_at) <= Date.now()
     ) {
-      throw new OAuthError("invalid_grant", "Refresh token is invalid or expired");
+      throw new OAuthError(
+        "invalid_grant",
+        "Refresh token is invalid or expired",
+      );
     }
     if (row.revoked_at) {
       this.#revokeFamily(row.family_id);
-      throw new OAuthError("invalid_grant", "Refresh token reuse detected; token family revoked");
+      throw new OAuthError(
+        "invalid_grant",
+        "Refresh token reuse detected; token family revoked",
+      );
     }
 
     return this.store.transaction(() => {
       const consumed = this.store.database
-        .prepare("UPDATE oauth_tokens SET revoked_at = ? WHERE token_hash = ? AND token_type = 'refresh' AND revoked_at IS NULL")
+        .prepare(
+          "UPDATE oauth_tokens SET revoked_at = ? WHERE token_hash = ? AND token_type = 'refresh' AND revoked_at IS NULL",
+        )
         .run(now, oldHash);
       if (Number(consumed.changes) !== 1) {
         this.#revokeFamily(row.family_id);
         throw new OAuthError("invalid_grant", "Refresh token reuse detected");
       }
-      const pair = this.#issueTokenPair(input.clientId, row.scope, row.resource, row.family_id);
+      const pair = this.#issueTokenPair(
+        input.clientId,
+        row.scope,
+        row.resource,
+        row.family_id,
+      );
       this.store.audit({
         actor: "oauth",
         eventType: "oauth.refresh_rotated",
@@ -276,15 +353,19 @@ export class OAuthAuthorizationServer {
 
   authenticateAccessToken(token: string, resource: string): OAuthAccessToken {
     const row = this.store.database
-      .prepare("SELECT t.*, c.revoked_at AS client_revoked_at FROM oauth_tokens t JOIN oauth_clients c ON c.client_id = t.client_id WHERE t.token_hash = ? AND t.token_type = 'access'")
-      .get(sha256(token)) as {
-        client_id: string;
-        scope: string;
-        resource: string;
-        expires_at: string;
-        revoked_at: string | null;
-        client_revoked_at: string | null;
-      } | undefined;
+      .prepare(
+        "SELECT t.*, c.revoked_at AS client_revoked_at FROM oauth_tokens t JOIN oauth_clients c ON c.client_id = t.client_id WHERE t.token_hash = ? AND t.token_type = 'access'",
+      )
+      .get(sha256(token)) as
+      | {
+          client_id: string;
+          scope: string;
+          resource: string;
+          expires_at: string;
+          revoked_at: string | null;
+          client_revoked_at: string | null;
+        }
+      | undefined;
     if (
       !row ||
       row.revoked_at ||
@@ -292,7 +373,11 @@ export class OAuthAuthorizationServer {
       Date.parse(row.expires_at) <= Date.now() ||
       row.resource !== this.#validateResource(resource)
     ) {
-      throw new OAuthError("invalid_token", "Bearer token is invalid or expired", 401);
+      throw new OAuthError(
+        "invalid_token",
+        "Bearer token is invalid or expired",
+        401,
+      );
     }
     return {
       clientId: row.client_id,
@@ -306,14 +391,18 @@ export class OAuthAuthorizationServer {
     const hash = sha256(token);
     this.store.transaction(() => {
       const row = this.store.database
-        .prepare("SELECT family_id, token_type FROM oauth_tokens WHERE token_hash = ?")
+        .prepare(
+          "SELECT family_id, token_type FROM oauth_tokens WHERE token_hash = ?",
+        )
         .get(hash) as { family_id: string; token_type: string } | undefined;
       if (!row) return;
       if (row.token_type === "refresh") {
         this.#revokeFamily(row.family_id);
       } else {
         this.store.database
-          .prepare("UPDATE oauth_tokens SET revoked_at = ? WHERE token_hash = ?")
+          .prepare(
+            "UPDATE oauth_tokens SET revoked_at = ? WHERE token_hash = ?",
+          )
           .run(new Date().toISOString(), hash);
       }
       this.store.audit({ actor: "oauth", eventType: "oauth.token_revoked" });
@@ -324,12 +413,20 @@ export class OAuthAuthorizationServer {
     this.store.transaction(() => {
       const now = new Date().toISOString();
       this.store.database
-        .prepare("UPDATE oauth_clients SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL")
+        .prepare(
+          "UPDATE oauth_clients SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL",
+        )
         .run(now, clientId);
       this.store.database
-        .prepare("UPDATE oauth_tokens SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL")
+        .prepare(
+          "UPDATE oauth_tokens SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL",
+        )
         .run(now, clientId);
-      this.store.audit({ actor: "owner", eventType: "oauth.client_revoked", subjectId: clientId });
+      this.store.audit({
+        actor: "owner",
+        eventType: "oauth.client_revoked",
+        subjectId: clientId,
+      });
     });
   }
 
@@ -342,13 +439,35 @@ export class OAuthAuthorizationServer {
     const accessToken = randomToken();
     const refreshToken = randomToken();
     const now = new Date();
-    const accessExpiry = new Date(now.getTime() + ACCESS_TOKEN_TTL_MS).toISOString();
-    const refreshExpiry = new Date(now.getTime() + REFRESH_TOKEN_TTL_MS).toISOString();
+    const accessExpiry = new Date(
+      now.getTime() + ACCESS_TOKEN_TTL_MS,
+    ).toISOString();
+    const refreshExpiry = new Date(
+      now.getTime() + REFRESH_TOKEN_TTL_MS,
+    ).toISOString();
     const insert = this.store.database.prepare(
       "INSERT INTO oauth_tokens(token_hash, token_type, family_id, client_id, scope, resource, issued_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     );
-    insert.run(sha256(accessToken), "access", familyId, clientId, scope, resource, now.toISOString(), accessExpiry);
-    insert.run(sha256(refreshToken), "refresh", familyId, clientId, scope, resource, now.toISOString(), refreshExpiry);
+    insert.run(
+      sha256(accessToken),
+      "access",
+      familyId,
+      clientId,
+      scope,
+      resource,
+      now.toISOString(),
+      accessExpiry,
+    );
+    insert.run(
+      sha256(refreshToken),
+      "refresh",
+      familyId,
+      clientId,
+      scope,
+      resource,
+      now.toISOString(),
+      refreshExpiry,
+    );
     return {
       token_type: "Bearer",
       access_token: accessToken,
@@ -360,9 +479,14 @@ export class OAuthAuthorizationServer {
 
   #revokeFamily(familyId: string): void {
     this.store.database
-      .prepare("UPDATE oauth_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL")
+      .prepare(
+        "UPDATE oauth_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL",
+      )
       .run(new Date().toISOString(), familyId);
-    this.store.audit({ actor: "oauth", eventType: "oauth.refresh_reuse_family_revoked" });
+    this.store.audit({
+      actor: "oauth",
+      eventType: "oauth.refresh_reuse_family_revoked",
+    });
   }
 
   #validateResource(resource: string): string {
@@ -370,10 +494,16 @@ export class OAuthAuthorizationServer {
     try {
       parsed = new URL(resource);
     } catch {
-      throw new OAuthError("invalid_target", "Resource indicator must be an absolute HTTPS URL");
+      throw new OAuthError(
+        "invalid_target",
+        "Resource indicator must be an absolute HTTPS URL",
+      );
     }
     if (parsed.protocol !== "https:" && parsed.hostname !== "localhost") {
-      throw new OAuthError("invalid_target", "Resource indicator must use HTTPS");
+      throw new OAuthError(
+        "invalid_target",
+        "Resource indicator must use HTTPS",
+      );
     }
     if (parsed.username || parsed.password || parsed.hash) {
       throw new OAuthError("invalid_target", "Resource indicator is invalid");
