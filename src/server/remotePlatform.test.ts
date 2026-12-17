@@ -430,4 +430,18 @@ describe("remote platform SQLite foundation", () => {
     expect(jobs.get(job.id).errorCode).toBe("JOB_TIMEOUT");
   });
 
+  it("issues one-use approval grants bound to a specific action digest", async () => {
+    const approval = new ApprovalKeyService(store, new TestHasher());
+    await approval.setInitialKey("123456789");
+    const digest = createHash("sha256").update("deploy-worker", "utf8").digest("hex");
+    const otherDigest = createHash("sha256").update("delete-data", "utf8").digest("hex");
+    const grant = await approval.createGrant("123456789", digest);
+
+    expect(() => approval.consumeGrant(grant.grantToken, otherDigest))
+      .toThrow("does not authorize this action");
+    approval.consumeGrant(grant.grantToken, digest);
+    expect(() => approval.consumeGrant(grant.grantToken, digest))
+      .toThrow("already consumed");
+  });
+
 });
