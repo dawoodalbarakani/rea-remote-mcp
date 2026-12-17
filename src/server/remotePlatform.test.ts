@@ -406,4 +406,28 @@ describe("remote platform SQLite foundation", () => {
     expect(sessions.authenticate(decodeURIComponent(sessionToken!))).toBe(true);
   });
 
+  it("enforces a hard timeout when a job executor ignores its abort signal", async () => {
+    const jobs = new JobRepository(store);
+    const job = jobs.create({
+      operation: "inspect_artifact",
+      parameters: {},
+    });
+    const shutdown = new AbortController();
+    const worker = new JobWorker(
+      jobs,
+      {
+        async execute() {
+          await new Promise<void>(() => undefined);
+        },
+      },
+      { concurrency: 1, pollIntervalMs: 100, jobTimeoutMs: 1_000 },
+    );
+
+    const running = worker.run(shutdown.signal);
+    setTimeout(() => shutdown.abort(), 1_200);
+    await running;
+    expect(jobs.get(job.id).status).toBe("failed");
+    expect(jobs.get(job.id).errorCode).toBe("JOB_TIMEOUT");
+  });
+
 });
