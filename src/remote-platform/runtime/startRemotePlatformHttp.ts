@@ -26,7 +26,9 @@ export interface StartRemotePlatformHttpOptions {
 export const startRemotePlatformHttp = async (
   options: StartRemotePlatformHttpOptions,
 ) => {
-  const server = await serveStreamableHttp({
+  let server: Awaited<ReturnType<typeof serveStreamableHttp>>;
+  try {
+    server = await serveStreamableHttp({
     host: options.host,
     port: options.port,
     ...(options.allowedHosts === undefined
@@ -43,7 +45,11 @@ export const startRemotePlatformHttp = async (
         remoteOAuthResourceMetadataUrl:
           options.runtime.http.remoteOAuthResourceMetadataUrl,
       }),
-  });
+    });
+  } catch (error) {
+    options.runtime.close();
+    throw error;
+  }
 
   let closed = false;
   const close = async (): Promise<void> => {
