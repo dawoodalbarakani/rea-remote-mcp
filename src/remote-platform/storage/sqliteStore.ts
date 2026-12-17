@@ -4,6 +4,23 @@ import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { REMOTE_PLATFORM_MIGRATIONS } from "./schema.js";
 
+const AUDIT_SECRET_KEY = /token|password|secret|approval|authorization|cookie|credential|private.?key/iu;
+
+const redactAuditValue = (value: unknown, depth = 0): unknown => {
+  if (depth > 8) return "[TRUNCATED]";
+  if (Array.isArray(value)) return value.slice(0, 100).map((item) => redactAuditValue(item, depth + 1));
+  if (typeof value !== "object" || value === null) {
+    if (typeof value === "string" && /^Bearer\s+/iu.test(value)) return "[REDACTED]";
+    return value;
+  }
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).slice(0, 100).map(([key, item]) => [
+      key,
+      AUDIT_SECRET_KEY.test(key) ? "[REDACTED]" : redactAuditValue(item, depth + 1),
+    ]),
+  );
+};
+
 export interface SqliteStoreOptions {
   readonly filename: string;
   readonly busyTimeoutMs?: number;
@@ -112,7 +129,7 @@ export class SqliteStore {
         input.actor,
         input.eventType,
         input.subjectId ?? null,
-        JSON.stringify(input.details ?? {}),
+        JSON.stringify(redactAuditValue(input.details ?? {})),
         new Date().toISOString(),
       );
   }
