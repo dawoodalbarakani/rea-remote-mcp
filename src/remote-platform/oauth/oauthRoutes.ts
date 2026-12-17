@@ -159,6 +159,7 @@ export const createOAuthRoutes = (
     revocation_endpoint: `${issuer}/oauth/revoke`,
     response_types_supported: ["code"],
     response_modes_supported: ["query"],
+    authorization_response_iss_parameter_supported: true,
     grant_types_supported: ["authorization_code", "refresh_token"],
     code_challenge_methods_supported: ["S256"],
     token_endpoint_auth_methods_supported: ["none"],
@@ -293,6 +294,8 @@ export const createOAuthRoutes = (
       method: "GET",
       path: "/oauth/authorize",
       handle: async (request) => {
+        let validatedCallback: URL | undefined;
+        let state = "";
         try {
           const authenticated = await options.authenticateOwner(request);
           if (!authenticated) {
@@ -315,6 +318,8 @@ export const createOAuthRoutes = (
               "Redirect URI does not exactly match registration",
             );
           }
+          validatedCallback = new URL(redirectUri);
+          state = url.searchParams.get("state") ?? "";
           if (required(url.searchParams, "response_type") !== "code") {
             throw new OAuthError(
               "unsupported_response_type",
@@ -353,6 +358,16 @@ export const createOAuthRoutes = (
             },
           });
         } catch (error) {
+          if (validatedCallback && error instanceof OAuthError) {
+            validatedCallback.searchParams.set("error", error.code);
+            validatedCallback.searchParams.set(
+              "error_description",
+              error.message,
+            );
+            if (state) validatedCallback.searchParams.set("state", state);
+            validatedCallback.searchParams.set("iss", issuer);
+            return Response.redirect(validatedCallback, 302);
+          }
           return oauthError(error);
         }
       },
@@ -361,6 +376,8 @@ export const createOAuthRoutes = (
       method: "POST",
       path: "/oauth/authorize",
       handle: async (request) => {
+        let validatedCallback: URL | undefined;
+        let state = "";
         try {
           if (!(await options.authenticateOwner(request))) {
             throw new OAuthError(
@@ -383,7 +400,7 @@ export const createOAuthRoutes = (
           }
           const clientId = required(form, "client_id");
           const redirectUri = required(form, "redirect_uri");
-          const state = form.get("state") ?? "";
+          state = form.get("state") ?? "";
           const client = options.service.getClient(clientId);
           if (!client.redirectUris.includes(redirectUri)) {
             throw new OAuthError(
@@ -391,10 +408,12 @@ export const createOAuthRoutes = (
               "Redirect URI does not exactly match registration",
             );
           }
-          const callback = new URL(redirectUri);
+          validatedCallback = new URL(redirectUri);
+          const callback = validatedCallback;
           if (form.get("decision") !== "approve") {
             callback.searchParams.set("error", "access_denied");
             if (state) callback.searchParams.set("state", state);
+            callback.searchParams.set("iss", issuer);
             return Response.redirect(callback, 302);
           }
           const code = options.service.createAuthorizationCode({
@@ -407,8 +426,19 @@ export const createOAuthRoutes = (
           });
           callback.searchParams.set("code", code.code);
           if (state) callback.searchParams.set("state", state);
+          callback.searchParams.set("iss", issuer);
           return Response.redirect(callback, 302);
         } catch (error) {
+          if (validatedCallback && error instanceof OAuthError) {
+            validatedCallback.searchParams.set("error", error.code);
+            validatedCallback.searchParams.set(
+              "error_description",
+              error.message,
+            );
+            if (state) validatedCallback.searchParams.set("state", state);
+            validatedCallback.searchParams.set("iss", issuer);
+            return Response.redirect(validatedCallback, 302);
+          }
           return oauthError(error);
         }
       },
