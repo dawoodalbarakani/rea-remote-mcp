@@ -172,6 +172,7 @@ export class OAuthAuthorizationServer {
     readonly code: string;
     readonly redirectUri: string;
     readonly codeVerifier: string;
+    readonly resource: string;
   }): OAuthTokenResponse {
     this.getClient(input.clientId);
     if (!/^[A-Za-z0-9_-]{43,128}$/u.test(input.codeVerifier)) {
@@ -199,6 +200,7 @@ export class OAuthAuthorizationServer {
       Date.parse(row.expires_at) <= Date.now() ||
       row.client_id !== input.clientId ||
       row.redirect_uri !== input.redirectUri ||
+      row.resource !== this.#validateResource(input.resource) ||
       !equalText(row.code_challenge, verifierChallenge)
     ) {
       throw new OAuthError("invalid_grant", "Authorization code is invalid, expired, or already used");
@@ -218,6 +220,7 @@ export class OAuthAuthorizationServer {
   refresh(input: {
     readonly clientId: string;
     readonly refreshToken: string;
+    readonly resource: string;
   }): OAuthTokenResponse {
     this.getClient(input.clientId);
     const now = new Date().toISOString();
@@ -232,7 +235,12 @@ export class OAuthAuthorizationServer {
         expires_at: string;
         revoked_at: string | null;
       } | undefined;
-    if (!row || row.client_id !== input.clientId || Date.parse(row.expires_at) <= Date.now()) {
+    if (
+      !row ||
+      row.client_id !== input.clientId ||
+      row.resource !== this.#validateResource(input.resource) ||
+      Date.parse(row.expires_at) <= Date.now()
+    ) {
       throw new OAuthError("invalid_grant", "Refresh token is invalid or expired");
     }
     if (row.revoked_at) {
