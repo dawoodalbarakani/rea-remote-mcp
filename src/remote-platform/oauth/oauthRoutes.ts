@@ -26,7 +26,7 @@ const cookieValue = (request: Request, name: string): string | undefined => {
   return undefined;
 };
 
-const json = (value: unknown, status = 200, headers: HeadersInit = {}): Response =>
+const json = (value: unknown, status = 200, headers: Record<string, string> = {}): Response =>
   Response.json(value, {
     status,
     headers: { "cache-control": "no-store", ...Object.fromEntries(new Headers(headers)) },
@@ -410,7 +410,7 @@ export const createMcpBearerAuthenticator = (
           return {
             token,
             clientId: verified.clientId,
-            scopes: verified.scope,
+            scopes: [...verified.scope],
             expiresAt: Math.floor(Date.parse(verified.expiresAt) / 1000),
             resource: new URL(verified.resource),
           };
