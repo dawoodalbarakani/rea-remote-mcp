@@ -1,0 +1,305 @@
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import type { StreamableHttpRoute } from "../../server/http/serveStreamableHttp.js";
+import { OAuthAuthorizationServer, OAuthError } from "./oauthAuthorizationServer.js";
+
+const OWNER_SESSION_COOKIE = "rea_owner_session";
+const OAUTH_CSRF_COOKIE = "rea_oauth_csrf";
+const utf8Equal = (left: string, right: string): boolean => {
+  const a = Buffer.from(left, "utf8");
+  const b = Buffer.from(right, "utf8");
+  return a.length === b.length && timingSafeEqual(a, b);
+};
+
+const cookieValue = (request: Request, name: string): string | undefined => {
+  const header = request.headers.get("cookie") ?? "";
+  for (const part of header.split(";")) {
+    const separator = part.indexOf("=");
+    if (separator < 0) continue;
+    if (part.slice(0, separator).trim() === name) {
+      return decodeURIComponent(part.slice(separator + 1).trim());
+    }
+  }
+  return undefined;
+};
+
+const json = (value: unknown, status = 200, headers: HeadersInit = {}): Response =>
+  Response.json(value, {
+    status,
+    headers: { "cache-control": "no-store", ...Object.fromEntries(new Headers(headers)) },
+  });
+
+const oauthError = (error: unknown): Response => {
+  if (error instanceof OAuthError) {
+    return json(
+      { error: error.code, error_description: error.message },
+      error.status,
+      error.status === 401 ? { "www-authenticate": 'Bearer error="invalid_token"' } : {},
+    );
+  }
+  return json({ error: "server_error", error_description: "OAuth request failed" }, 500);
+};
+
+const htmlEscape = (value: string): string =>
+  value.replace(/[&<>"']/gu, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[character] ?? character);
+
+const parseForm = async (request: Request): Promise<URLSearchParams> => {
+  const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+  if (type !== "application/x-www-form-urlencoded") {
+    throw new OAuthError("invalid_request", "Expected application/x-www-form-urlencoded");
+  }
+  const length = Number(request.headers.get("content-length") ?? "0");
+  if (length > 16 * 1024) throw new OAuthError("invalid_request", "Request body is too large");
+  const body = await request.text();
+  if (Buffer.byteLength(body, "utf8") > 16 * 1024) {
+    throw new OAuthError("invalid_request", "Request body is too large");
+  }
+  return new URLSearchParams(body);
+};
+
+const required = (params: URLSearchParams, name: string): string => {
+  const value = params.get(name);
+  if (!value) throw new OAuthError("invalid_request", `Missing ${name}`);
+  return value;
+};
+
+const resourceMetadata = (issuer: string, resource: string) => ({
+  resource,
+  authorization_servers: [issuer],
+  bearer_methods_supported: ["header"],
+  scopes_supported: ["rea:read", "rea:execute"],
+});
+
+export interface OAuthRouteOptions {
+  readonly issuer: string;
+  readonly resource: string;
+  readonly service: OAuthAuthorizationServer;
+  readonly authenticateOwner: (request: Request) => boolean | Promise<boolean>;
+  readonly loginPath?: string;
+}
+
+export const createOAuthRoutes = (options: OAuthRouteOptions): readonly StreamableHttpRoute[] => {
+  const issuer = new URL(options.issuer).origin;
+  const resource = new URL(options.resource).toString().replace(/\/$/u, "");
+  const loginPath = options.loginPath ?? "/login";
+  const authorizationServerMetadata = {
+    issuer,
+    authorization_endpoint: `${issuer}/oauth/authorize`,
+    token_endpoint: `${issuer}/oauth/token`,
+    registration_endpoint: `${issuer}/oauth/register`,
+    revocation_endpoint: `${issuer}/oauth/revoke`,
+    response_types_supported: ["code"],
+    response_modes_supported: ["query"],
+    grant_types_supported: ["authorization_code", "refresh_token"],
+    code_challenge_methods_supported: ["S256"],
+    token_endpoint_auth_methods_supported: ["none"],
+    scopes_supported: ["rea:read", "rea:execute"],
+    service_documentation: "https://github.com/dawoodalbarakani/rea-remote-mcp",
+  };
+
+  const routes: StreamableHttpRoute[] = [
+    {
+      method: "GET",
+      path: "/.well-known/oauth-authorization-server",
+      handle: () => json(authorizationServerMetadata),
+    },
+    {
+      method: "GET",
+      path: "/.well-known/oauth-protected-resource",
+      handle: () => json(resourceMetadata(issuer, resource)),
+    },
+    {
+      method: "GET",
+      path: "/.well-known/oauth-protected-resource/mcp",
+      handle: () => json(resourceMetadata(issuer, resource)),
+    },
+    {
+      method: "POST",
+      path: "/oauth/register",
+      handle: async (request) => {
+        try {
+          const contentType = request.headers.get("content-type")?.split(";")[0]?.trim();
+          if (contentType !== "application/json") {
+            throw new OAuthError("invalid_client_metadata", "Expected application/json");
+          }
+          const length = Number(request.headers.get("content-length") ?? "0");
+          if (length > 16 * 1024) throw new OAuthError("invalid_client_metadata", "Metadata is too large");
+          const body = await request.json() as {
+            client_name?: unknown;
+            redirect_uris?: unknown;
+            grant_types?: unknown;
+            response_types?: unknown;
+            token_endpoint_auth_method?: unknown;
+          };
+          if (
+            body.grant_types !== undefined &&
+            (!Array.isArray(body.grant_types) || body.grant_types.some((v) => v !== "authorization_code" && v !== "refresh_token"))
+          ) throw new OAuthError("invalid_client_metadata", "Unsupported grant type");
+          if (
+            body.response_types !== undefined &&
+            (!Array.isArray(body.response_types) || body.response_types.some((v) => v !== "code"))
+          ) throw new OAuthError("invalid_client_metadata", "Only authorization code response is supported");
+          if (body.token_endpoint_auth_method !== undefined && body.token_endpoint_auth_method !== "none") {
+            throw new OAuthError("invalid_client_metadata", "Only public clients using token_endpoint_auth_method none are supported");
+          }
+          if (typeof body.client_name !== "string" || !Array.isArray(body.redirect_uris) ||
+              body.redirect_uris.some((uri) => typeof uri !== "string")) {
+            throw new OAuthError("invalid_client_metadata", "client_name and redirect_uris are required");
+          }
+          const client = options.service.registerClient({
+            clientName: body.client_name,
+            redirectUris: body.redirect_uris as string[],
+          });
+          return json({
+            client_id: client.clientId,
+            client_name: client.clientName,
+            redirect_uris: client.redirectUris,
+            grant_types: ["authorization_code", "refresh_token"],
+            response_types: ["code"],
+            token_endpoint_auth_method: "none",
+          }, 201);
+        } catch (error) {
+          return oauthError(error);
+        }
+      },
+    },
+    {
+      method: "GET",
+      path: "/oauth/authorize",
+      handle: async (request) => {
+        try {
+          const authenticated = await options.authenticateOwner(request);
+          if (!authenticated) {
+            const login = new URL(loginPath, issuer);
+            login.searchParams.set("return_to", request.url);
+            return Response.redirect(login, 302);
+          }
+          const url = new URL(request.url);
+          const client = options.service.getClient(required(url.searchParams, "client_id"));
+          const redirectUri = required(url.searchParams, "redirect_uri");
+          if (!client.redirectUris.includes(redirectUri)) {
+            throw new OAuthError("invalid_request", "Redirect URI does not exactly match registration");
+          }
+          if (required(url.searchParams, "response_type") !== "code") {
+            throw new OAuthError("unsupported_response_type", "Only code response type is supported");
+          }
+          if (required(url.searchParams, "code_challenge_method") !== "S256") {
+            throw new OAuthError("invalid_request", "PKCE S256 is required");
+          }
+          const csrf = randomBytes(32).toString("base64url");
+          const fields = [
+            "client_id", "redirect_uri", "response_type", "scope", "state",
+            "code_challenge", "code_challenge_method", "resource",
+          ].map((name) => {
+            const value = url.searchParams.get(name) ?? "";
+            return `<input type="hidden" name="${name}" value="${htmlEscape(value)}">`;
+          }).join("");
+          const page = `<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>تفويض اتصال REA</title><style>body{font:16px system-ui;max-width:560px;margin:8vh auto;padding:24px;color:#161616}main{border:1px solid #ddd;border-radius:12px;padding:24px}button{padding:12px 20px;margin:8px;border:0;border-radius:6px;cursor:pointer}button[type=submit]{background:#0f62fe;color:white}.muted{color:#525252}</style><main><h1>السماح بالاتصال بـ REA</h1><p>يطلب <strong>${htmlEscape(client.clientName)}</strong> الوصول إلى REA.</p><p class="muted">Scopes: ${htmlEscape(url.searchParams.get("scope") ?? "")}</p><p>لن تتم مشاركة كلمة مرور المالك أو مفتاح الموافقة مع التطبيق.</p><form method="post" action="/oauth/authorize">${fields}<input type="hidden" name="csrf" value="${csrf}"><button type="submit" name="decision" value="approve">موافقة</button><button type="submit" name="decision" value="deny">رفض</button></form></main></html>`;
+          return new Response(page, {
+            headers: {
+              "content-type": "text/html; charset=utf-8",
+              "cache-control": "no-store",
+              "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+              "set-cookie": `${OAUTH_CSRF_COOKIE}=${csrf}; Path=/oauth/authorize; HttpOnly; Secure; SameSite=Strict; Max-Age=300`,
+              "x-content-type-options": "nosniff",
+              "referrer-policy": "no-referrer",
+            },
+          });
+        } catch (error) {
+          return oauthError(error);
+        }
+      },
+    },
+    {
+      method: "POST",
+      path: "/oauth/authorize",
+      handle: async (request) => {
+        try {
+          if (!(await options.authenticateOwner(request))) {
+            throw new OAuthError("access_denied", "Owner authentication is required", 401);
+          }
+          const origin = request.headers.get("origin");
+          if (origin && origin !== issuer) throw new OAuthError("invalid_request", "Cross-origin authorization request rejected");
+          const form = await parseForm(request);
+          const csrfCookie = cookieValue(request, OAUTH_CSRF_COOKIE);
+          const csrfForm = required(form, "csrf");
+          if (!csrfCookie || !utf8Equal(csrfCookie, csrfForm)) {
+            throw new OAuthError("invalid_request", "CSRF validation failed");
+          }
+          const clientId = required(form, "client_id");
+          const redirectUri = required(form, "redirect_uri");
+          const state = required(form, "state");
+          const client = options.service.getClient(clientId);
+          if (!client.redirectUris.includes(redirectUri)) {
+            throw new OAuthError("invalid_request", "Redirect URI does not exactly match registration");
+          }
+          const callback = new URL(redirectUri);
+          if (form.get("decision") !== "approve") {
+            callback.searchParams.set("error", "access_denied");
+            callback.searchParams.set("state", state);
+            return Response.redirect(callback, 302);
+          }
+          const code = options.service.createAuthorizationCode({
+            clientId,
+            redirectUri,
+            codeChallenge: required(form, "code_challenge"),
+            codeChallengeMethod: required(form, "code_challenge_method"),
+            scope: required(form, "scope"),
+            resource: required(form, "resource"),
+          });
+          callback.searchParams.set("code", code.code);
+          callback.searchParams.set("state", state);
+          return Response.redirect(callback, 302);
+        } catch (error) {
+          return oauthError(error);
+        }
+      },
+    },
+    {
+      method: "POST",
+      path: "/oauth/token",
+      handle: async (request) => {
+        try {
+          const form = await parseForm(request);
+          const grantType = required(form, "grant_type");
+          if (grantType === "authorization_code") {
+            return json(options.service.exchangeAuthorizationCode({
+              clientId: required(form, "client_id"),
+              code: required(form, "code"),
+              redirectUri: required(form, "redirect_uri"),
+              codeVerifier: required(form, "code_verifier"),
+            }));
+          }
+          if (grantType === "refresh_token") {
+            return json(options.service.refresh({
+              clientId: required(form, "client_id"),
+              refreshToken: required(form, "refresh_token"),
+            }));
+          }
+          throw new OAuthError("unsupported_grant_type", "Grant type is not supported");
+        } catch (error) {
+          return oauthError(error);
+        }
+      },
+    },
+    {
+      method: "POST",
+      path: "/oauth/revoke",
+      handle: async (request) => {
+        try {
+          const form = await parseForm(request);
+          options.service.revokeToken(required(form, "token"));
+          return new Response(null, { status: 200, headers: { "cache-control": "no-store" } });
+        } catch (error) {
+          return oauthError(error);
+        }
+      },
+    },
+  ];
+  return routes;
+};
