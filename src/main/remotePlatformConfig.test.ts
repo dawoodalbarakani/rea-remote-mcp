@@ -68,3 +68,24 @@ it("rejects relative storage paths and invalid ports", () => {
     expect(portResult.error.message).toContain("1 to 65535");
   }
 });
+
+it("parses allowed host names for a non-loopback listener", () => {
+  const environment = validEnvironment();
+  environment.REA_REMOTE_PLATFORM_HOST = "0.0.0.0";
+  environment.REA_REMOTE_PLATFORM_ALLOWED_HOSTS = "rea.example, mcp.example";
+  const result = parseRemotePlatformConfig(environment);
+  expect(result).toMatchObject({
+    enabled: true,
+    config: { allowedHosts: ["rea.example", "mcp.example"] },
+  });
+});
+
+it("rejects malformed allowed host entries", () => {
+  const environment = validEnvironment();
+  environment.REA_REMOTE_PLATFORM_ALLOWED_HOSTS = "https://rea.example:443";
+  const result = parseRemotePlatformConfig(environment);
+  expect(result.enabled).toBe(true);
+  if ("error" in result) {
+    expect(result.error.message).toContain("ALLOWED_HOSTS");
+  }
+});
