@@ -19,7 +19,6 @@ import {
 import { isIPv4, type AddressInfo } from "node:net";
 import type { Logger } from "pino";
 
-type McpMcpAuthInfo = NonNullable<McpRequestContext["authInfo"]>;
 import {
   normalizeHttpHostname,
   type HttpHostname,
@@ -48,6 +47,8 @@ import {
   OwnerCancellation,
 } from "../../domain/analysisErrorCore.js";
 import { errorMessage } from "../../kernel/errorMessage.js";
+
+type McpAuthInfo = NonNullable<McpRequestContext["authInfo"]>;
 
 export const MCP_HTTP_PATH = "/mcp";
 
