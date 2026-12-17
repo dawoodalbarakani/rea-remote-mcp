@@ -19,6 +19,8 @@ Branch: `feature/remote-mcp-platform`
 - Reusable `createRemotePlatformRuntime` and `startRemotePlatformHttp` composition functions exist. The HTTP starter passes owner/OAuth routes and the bearer authenticator to the existing HTTP transport, and configures the REA MCP server with required OAuth scopes/resource metadata.
 - Focused source tests have been authored for SQLite migrations, owner bootstrap, approval-key lockout, sessions, job lifecycle, worker shutdown, artifact integrity/limits, OAuth flows, first-run setup, and native Argon2id behavior.
 
+- Added focused lifecycle tests for the reusable remote HTTP starter: auth-route wiring, idempotent shutdown, runtime cleanup after listener startup failure, and runtime cleanup when HTTP shutdown rejects. These tests are authored but not yet executed.
+
 ## Important integration boundary
 
 The reusable HTTP starter is **not yet connected to the normal REA CLI/service lifecycle**. The existing `rea mcp --http` path currently uses the ordinary REA HTTP transport and does not create the remote-platform SQLite runtime, owner setup routes, OAuth authorization server, or bearer-protected remote MCP composition. Do not describe that CLI path as a ready-to-deploy authenticated remote platform.
