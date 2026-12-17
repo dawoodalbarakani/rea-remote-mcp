@@ -314,12 +314,14 @@ export const createOAuthRoutes = (options: OAuthRouteOptions): readonly Streamab
               code: required(form, "code"),
               redirectUri: required(form, "redirect_uri"),
               codeVerifier: required(form, "code_verifier"),
+              resource: required(form, "resource"),
             }));
           }
           if (grantType === "refresh_token") {
             return json(options.service.refresh({
               clientId: required(form, "client_id"),
               refreshToken: required(form, "refresh_token"),
+              resource: required(form, "resource"),
             }));
           }
           throw new OAuthError("unsupported_grant_type", "Grant type is not supported");
