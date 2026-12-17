@@ -161,7 +161,7 @@ export const createOAuthRoutes = (options: OAuthRouteOptions): readonly Streamab
             throw new OAuthError("invalid_client_metadata", "Expected application/json");
           }
           const rawBody = await readTextLimited(request, 16 * 1024);
-          let body: {
+          let metadata: {
             client_name?: unknown;
             redirect_uris?: unknown;
             grant_types?: unknown;
@@ -169,24 +169,26 @@ export const createOAuthRoutes = (options: OAuthRouteOptions): readonly Streamab
             token_endpoint_auth_method?: unknown;
           };
           try {
-            body = JSON.parse(rawBody) as typeof body;
+            metadata = JSON.parse(rawBody) as typeof metadata;
           } catch {
             throw new OAuthError("invalid_client_metadata", "Client metadata must be valid JSON");
           }
-          /* validated metadata follows */ const metadata = body as {
           if (
             metadata.grant_types !== undefined &&
-            (!Array.isArray(body.grant_types) || metadata.grant_types.some((v) => v !== "authorization_code" && v !== "refresh_token"))
+            (!Array.isArray(metadata.grant_types) || metadata.grant_types.some((v) => v !== "authorization_code" && v !== "refresh_token"))
           ) throw new OAuthError("invalid_client_metadata", "Unsupported grant type");
           if (
             metadata.response_types !== undefined &&
             (!Array.isArray(metadata.response_types) || metadata.response_types.some((v) => v !== "code"))
           ) throw new OAuthError("invalid_client_metadata", "Only authorization code response is supported");
-          if (metadata.token_endpoint_auth_method !== undefined && body.token_endpoint_auth_method !== "none") {
+          if (metadata.token_endpoint_auth_method !== undefined && metadata.token_endpoint_auth_method !== "none") {
             throw new OAuthError("invalid_client_metadata", "Only public clients using token_endpoint_auth_method none are supported");
           }
-          if (typeof metadata.client_name !== "string" || !Array.isArray(metadata.redirect_uris) ||
-              metadata.redirect_uris.some((uri) => typeof uri !== "string")) {
+          if (
+            typeof metadata.client_name !== "string" ||
+            !Array.isArray(metadata.redirect_uris) ||
+            metadata.redirect_uris.some((uri) => typeof uri !== "string")
+          ) {
             throw new OAuthError("invalid_client_metadata", "client_name and redirect_uris are required");
           }
           const client = options.service.registerClient({
