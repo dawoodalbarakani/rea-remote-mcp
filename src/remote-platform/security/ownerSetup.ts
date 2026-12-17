@@ -1,4 +1,4 @@
-import { randomInt } from "node:crypto";
+import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import type { SqliteStore } from "../storage/sqliteStore.js";
 
 const USERNAME_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{2,31}$/u;
@@ -143,6 +143,61 @@ export class ApprovalKeyService {
         details: { failures, locked: lockedUntil !== null },
       });
       return false;
+    });
+  }
+
+  async createGrant(key: string, actionDigest: string): Promise<{
+    readonly grantToken: string;
+    readonly expiresAt: string;
+  }> {
+    if (!/^[a-f0-9]{64}$/u.test(actionDigest)) {
+      throw new Error("Action digest must be a SHA-256 hex string");
+    }
+    if (!(await this.verify(key))) {
+      throw new Error("Approval Access Key is invalid or locked");
+    }
+    const grantToken = randomBytes(32).toString("base64url");
+    const grantHash = createHash("sha256").update(grantToken, "utf8").digest("hex");
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + 5 * 60 * 1000).toISOString();
+    this.store.database
+      .prepare("INSERT INTO approval_grants(grant_hash, action_digest, created_at, expires_at) VALUES (?, ?, ?, ?)")
+      .run(grantHash, actionDigest, now.toISOString(), expiresAt);
+    this.store.audit({
+      actor: "owner",
+      eventType: "approval_grant.created",
+    });
+    return { grantToken, expiresAt };
+  }
+
+  consumeGrant(grantToken: string, actionDigest: string): void {
+    if (!/^[A-Za-z0-9_-]{40,60}$/u.test(grantToken) || !/^[a-f0-9]{64}$/u.test(actionDigest)) {
+      throw new Error("Approval grant is invalid");
+    }
+    const grantHash = createHash("sha256").update(grantToken, "utf8").digest("hex");
+    this.store.transaction(() => {
+      const row = this.store.database
+        .prepare("SELECT action_digest, expires_at, consumed_at FROM approval_grants WHERE grant_hash = ?")
+        .get(grantHash) as {
+          action_digest: string;
+          expires_at: string;
+          consumed_at: string | null;
+        } | undefined;
+      if (!row || row.consumed_at || Date.parse(row.expires_at) <= Date.now()) {
+        throw new Error("Approval grant is invalid, expired, or already consumed");
+      }
+      const expected = Buffer.from(row.action_digest, "hex");
+      const actual = Buffer.from(actionDigest, "hex");
+      if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+        throw new Error("Approval grant does not authorize this action");
+      }
+      const result = this.store.database
+        .prepare("UPDATE approval_grants SET consumed_at = ? WHERE grant_hash = ? AND consumed_at IS NULL AND expires_at > ?")
+        .run(new Date().toISOString(), grantHash, new Date().toISOString());
+      if (Number(result.changes) !== 1) {
+        throw new Error("Approval grant has already been consumed");
+      }
+      this.store.audit({ actor: "owner", eventType: "approval_grant.consumed" });
     });
   }
 
