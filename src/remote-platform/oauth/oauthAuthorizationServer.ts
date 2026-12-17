@@ -173,6 +173,7 @@ export class OAuthAuthorizationServer {
     readonly redirectUri: string;
     readonly codeVerifier: string;
   }): OAuthTokenResponse {
+    this.getClient(input.clientId);
     if (!/^[A-Za-z0-9_-]{43,128}$/u.test(input.codeVerifier)) {
       throw new OAuthError("invalid_grant", "PKCE verifier is invalid");
     }
@@ -218,6 +219,7 @@ export class OAuthAuthorizationServer {
     readonly clientId: string;
     readonly refreshToken: string;
   }): OAuthTokenResponse {
+    this.getClient(input.clientId);
     const now = new Date().toISOString();
     const oldHash = sha256(input.refreshToken);
     const row = this.store.database
