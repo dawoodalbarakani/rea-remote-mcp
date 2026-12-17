@@ -21,6 +21,14 @@ Branch: `feature/remote-mcp-platform`
 
 - Added focused lifecycle tests for the reusable remote HTTP starter: auth-route wiring, idempotent shutdown, runtime cleanup after listener startup failure, and runtime cleanup when HTTP shutdown rejects. These tests are authored but not yet executed.
 
+## CLI configuration groundwork
+
+- Added a fail-closed, opt-in configuration parser in `src/main/remotePlatformConfig.ts`.
+- Remote platform remains disabled unless `REA_REMOTE_PLATFORM_ENABLED=true` (or `1`) is explicitly set.
+- When enabled, the parser requires a valid listener port, issuer/resource URLs on the same origin, and absolute, distinct SQLite/artifact paths. Invalid configuration returns an error instead of silently falling back.
+- Added focused tests for disabled-by-default behavior, valid configuration, missing values, origin mismatch, relative storage paths, and invalid ports. These tests are authored but not executed.
+- This parser is preparatory only: it is not yet wired into `runEager` or the CLI. No environment variable currently activates the remote runtime.
+
 ## Important integration boundary
 
 The reusable HTTP starter is **not yet connected to the normal REA CLI/service lifecycle**. The existing `rea mcp --http` path currently uses the ordinary REA HTTP transport and does not create the remote-platform SQLite runtime, owner setup routes, OAuth authorization server, or bearer-protected remote MCP composition. Do not describe that CLI path as a ready-to-deploy authenticated remote platform.
