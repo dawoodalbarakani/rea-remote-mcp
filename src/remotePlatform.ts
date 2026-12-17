@@ -30,3 +30,7 @@ export { OwnerSessionService } from "./remote-platform/security/ownerSessions.js
 export type { OwnerSession } from "./remote-platform/security/ownerSessions.js";
 export { JobWorker } from "./remote-platform/jobs/jobWorker.js";
 export type { JobExecutionContext, JobExecutor, JobWorkerOptions } from "./remote-platform/jobs/jobWorker.js";
+export { OAuthAuthorizationServer, OAuthError } from "./remote-platform/oauth/oauthAuthorizationServer.js";
+export type { OAuthAccessToken, OAuthTokenResponse, RegisteredOAuthClient } from "./remote-platform/oauth/oauthAuthorizationServer.js";
+export { createOAuthRoutes } from "./remote-platform/oauth/oauthRoutes.js";
+export type { OAuthRouteOptions } from "./remote-platform/oauth/oauthRoutes.js";
