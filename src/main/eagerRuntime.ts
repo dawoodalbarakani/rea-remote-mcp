@@ -21,6 +21,7 @@ import { createShutdown, reportMcpShutdownFailure } from "./shutdown.js";
 import { ownStdioStartupInput } from "./StdioStartupInput.js";
 import type { AnalysisError } from "../domain/analysisErrorBase.js";
 import { OwnerCancellation } from "../domain/analysisErrorCore.js";
+import { parseRemotePlatformConfig } from "./remotePlatformConfig.js";
 
 export const runEager = async (
   dependencies: RuntimeDependencies,
@@ -38,6 +39,11 @@ export const runEager = async (
     dependencies.writeStderr(`${projectAnalysisError(config.error).message}\n`);
     return 1;
   }
+  const remoteConfig = parseRemotePlatformConfig(environment);
+  if ("error" in remoteConfig) {
+    dependencies.writeStderr(`${remoteConfig.error.message}\\n`);
+    return 1;
+  }
   const logger = createLogger("mcp", config.value.logLevel);
   const serverLogger = logger.child({ layer: "server" });
   const analysisSettings = new AnalysisSettings(environment);
@@ -50,6 +56,13 @@ export const runEager = async (
   );
   const startup = new AbortController();
   let transport: Awaited<ReturnType<typeof startMcpTransport>> | undefined;
+  let remoteTransport:
+    | Awaited<
+        ReturnType<
+          typeof import("../remote-platform/runtime/startRemotePlatformHttp.js").startRemotePlatformHttp
+        >
+      >
+    | undefined;
   let settleStartup!: () => void;
   const startupSettled = new Promise<void>((resolve) => {
     settleStartup = resolve;
@@ -59,10 +72,10 @@ export const runEager = async (
     handle: {
       prepareShutdown: async () => {
         await startupSettled;
-        await transport?.handle.prepareShutdown?.();
+        await transport?.handle.prepareShutdown?.();\n        await remoteTransport?.prepareShutdown?.();
       },
       close: async () => {
-        await transport?.handle.close();
+        const results = await Promise.allSettled([\n          transport?.handle.close(),\n          remoteTransport?.close(),\n        ]);\n        const failures = results.flatMap((result) =>\n          result.status === "rejected" ? [result.reason] : [],\n        );\n        if (failures.length === 1) throw failures[0];\n        if (failures.length > 1) {\n          throw new AggregateError(failures, "Multiple HTTP transport cleanup operations failed");\n        }
       },
     },
     closeAndroid: async () => {
