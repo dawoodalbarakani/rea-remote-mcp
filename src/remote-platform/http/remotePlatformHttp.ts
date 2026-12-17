@@ -10,7 +10,7 @@ import {
   createMcpBearerAuthenticator,
   createOAuthRoutes,
 } from "../oauth/oauthRoutes.js";
-import type { StreamableHttpRoute } from "../../../server/http/serveStreamableHttp.js";
+import type { StreamableHttpRoute } from "../../server/http/serveStreamableHttp.js";
 import type { McpRequestContext } from "@modelcontextprotocol/server";
 
 type McpAuthInfo = NonNullable<McpRequestContext["authInfo"]>;
