@@ -41,7 +41,7 @@ export const runEager = async (
   }
   const remoteConfig = parseRemotePlatformConfig(environment);
   if ("error" in remoteConfig) {
-    dependencies.writeStderr(`${remoteConfig.error.message}\\n`);
+    dependencies.writeStderr(`${remoteConfig.error.message}\n`);
     return 1;
   }
   const logger = createLogger("mcp", config.value.logLevel);
