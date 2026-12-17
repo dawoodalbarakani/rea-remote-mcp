@@ -35,4 +35,6 @@ export interface RuntimeDependencies {
     server: ReturnType<typeof import("../server/createServer.js").createServer>,
   ) => Promise<void>;
   readonly loadOptionalProviders?: () => Promise<OptionalProviderLoadResult>;
+  readonly createRemotePlatformRuntime?: typeof import("../remote-platform/runtime/createRemotePlatformRuntime.js").createRemotePlatformRuntime;
+  readonly startRemotePlatformHttp?: typeof import("../remote-platform/runtime/startRemotePlatformHttp.js").startRemotePlatformHttp;
 }
