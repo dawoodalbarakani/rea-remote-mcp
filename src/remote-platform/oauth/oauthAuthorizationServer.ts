@@ -176,7 +176,7 @@ export class OAuthAuthorizationServer {
     readonly resource: string;
   }): OAuthTokenResponse {
     this.getClient(input.clientId);
-    if (!/^[A-Za-z0-9_-]{43,128}$/u.test(input.codeVerifier)) {
+    if (!/^[A-Za-z0-9._~-]{43,128}$/u.test(input.codeVerifier)) {
       throw new OAuthError("invalid_grant", "PKCE verifier is invalid");
     }
     const verifierChallenge = createHash("sha256")
