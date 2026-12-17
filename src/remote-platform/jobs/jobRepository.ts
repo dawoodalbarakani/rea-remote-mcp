@@ -1,12 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { SqliteStore } from "../storage/sqliteStore.js";
 
-export type RemoteJobStatus =
-  | "queued"
-  | "running"
-  | "succeeded"
-  | "failed"
-  | "cancelled";
+export type RemoteJobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 
 export interface RemoteJob {
   readonly id: string;
@@ -64,29 +59,48 @@ export class JobRepository {
   claimNext(): RemoteJob | undefined {
     return this.store.transaction(() => {
       const row = this.store.database
-        .prepare("SELECT * FROM jobs WHERE status = 'queued' ORDER BY created_at LIMIT 1")
+        .prepare("SELECT * FROM jobs WHERE status = 'queued' AND cancel_requested_at IS NULL ORDER BY created_at LIMIT 1")
         .get() as Record<string, unknown> | undefined;
       if (!row) return undefined;
       const now = new Date().toISOString();
       const result = this.store.database
-        .prepare("UPDATE jobs SET status = 'running', started_at = ? WHERE id = ? AND status = 'queued'")
+        .prepare("UPDATE jobs SET status = 'running', started_at = ? WHERE id = ? AND status = 'queued' AND cancel_requested_at IS NULL")
         .run(now, row.id);
       if (Number(result.changes) !== 1) return undefined;
-      this.store.audit({
-        actor: "worker",
-        eventType: "job.started",
-        subjectId: String(row.id),
-      });
+      this.store.audit({ actor: "worker", eventType: "job.started", subjectId: String(row.id) });
       return this.get(String(row.id));
     });
   }
 
   requestCancellation(id: string): void {
-    const result = this.store.database
-      .prepare("UPDATE jobs SET cancel_requested_at = ? WHERE id = ? AND status IN ('queued','running')")
-      .run(new Date().toISOString(), id);
-    if (Number(result.changes) !== 1) throw new Error("Job not found or already finished");
-    this.store.audit({ actor: "owner", eventType: "job.cancel_requested", subjectId: id });
+    this.store.transaction(() => {
+      const row = this.store.database
+        .prepare("SELECT status FROM jobs WHERE id = ?")
+        .get(id) as { status: RemoteJobStatus } | undefined;
+      if (!row || (row.status !== "queued" && row.status !== "running")) {
+        throw new Error("Job not found or already finished");
+      }
+      const now = new Date().toISOString();
+      if (row.status === "queued") {
+        this.store.database
+          .prepare("UPDATE jobs SET status = 'cancelled', cancel_requested_at = ?, finished_at = ? WHERE id = ? AND status = 'queued'")
+          .run(now, now, id);
+        this.store.audit({ actor: "owner", eventType: "job.cancelled_before_start", subjectId: id });
+      } else {
+        this.store.database
+          .prepare("UPDATE jobs SET cancel_requested_at = ? WHERE id = ? AND status = 'running'")
+          .run(now, id);
+        this.store.audit({ actor: "owner", eventType: "job.cancel_requested", subjectId: id });
+      }
+    });
+  }
+
+  isCancellationRequested(id: string): boolean {
+    const row = this.store.database
+      .prepare("SELECT cancel_requested_at FROM jobs WHERE id = ?")
+      .get(id) as { cancel_requested_at: string | null } | undefined;
+    if (!row) throw new Error("Job not found");
+    return row.cancel_requested_at !== null;
   }
 
   finish(
