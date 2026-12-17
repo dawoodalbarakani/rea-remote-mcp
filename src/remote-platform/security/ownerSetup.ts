@@ -117,7 +117,11 @@ export class ApprovalKeyService {
     if (snapshot.locked_until && Date.parse(snapshot.locked_until) > Date.now()) return false;
 
     const validFormat = /^\\d{9}$/u.test(key);
-    const verified = validFormat && await this.hasher.verify(key, snapshot.argon2id_hash);
+    const matches = await this.hasher.verify(
+      validFormat ? key : "000000000",
+      snapshot.argon2id_hash,
+    );
+    const verified = validFormat && matches;
     return this.store.transaction(() => {
       const current = this.store.database
         .prepare("SELECT argon2id_hash, failed_attempts, locked_until FROM approval_key WHERE id = 'active'")
