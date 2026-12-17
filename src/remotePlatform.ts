@@ -28,3 +28,5 @@ export { ArtifactStore } from "./remote-platform/artifacts/artifactStore.js";
 export type { ArtifactMetadata, ArtifactStoreOptions } from "./remote-platform/artifacts/artifactStore.js";
 export { OwnerSessionService } from "./remote-platform/security/ownerSessions.js";
 export type { OwnerSession } from "./remote-platform/security/ownerSessions.js";
+export { JobWorker } from "./remote-platform/jobs/jobWorker.js";
+export type { JobExecutionContext, JobExecutor, JobWorkerOptions } from "./remote-platform/jobs/jobWorker.js";
