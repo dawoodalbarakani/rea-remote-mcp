@@ -1,7 +1,9 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { StreamableHttpRoute } from "../../server/http/serveStreamableHttp.js";
 import { requireBearerAuth, OAuthError as McpOAuthError, OAuthErrorCode } from "@modelcontextprotocol/server";
-import type { AuthInfo } from "@modelcontextprotocol/server";
+import type { McpRequestContext } from "@modelcontextprotocol/server";
+
+type McpAuthInfo = NonNullable<McpRequestContext["authInfo"]>;
 import { OAuthAuthorizationServer, OAuthError } from "./oauthAuthorizationServer.js";
 
 const OAUTH_CSRF_COOKIE = "rea_oauth_csrf";
@@ -393,15 +395,15 @@ const readMcpMethods = async (request: Request): Promise<readonly string[] | und
  * anonymous so ChatGPT can discover per-tool OAuth security schemes. Calls
  * without a token are allowed through only for tools/call so the REA handler
  * can return the MCP mcp/www_authenticate tool-result metadata. Verified
- * AuthInfo is passed into the transport for scope checks in the tool wrapper.
+ * McpAuthInfo is passed into the transport for scope checks in the tool wrapper.
  */
 export const createMcpBearerAuthenticator = (
   options: McpBearerAuthenticatorOptions,
-): ((request: Request) => Promise<AuthInfo | Response | undefined>) => {
+): ((request: Request) => Promise<McpAuthInfo | Response | undefined>) => {
   const resource = new URL(options.resource).toString().replace(/\/$/u, "");
   const gate = requireBearerAuth({
     verifier: {
-      async verifyAccessToken(token: string): Promise<AuthInfo> {
+      async verifyAccessToken(token: string): Promise<McpAuthInfo> {
         try {
           const verified = options.service.authenticateAccessToken(token, resource);
           return {
