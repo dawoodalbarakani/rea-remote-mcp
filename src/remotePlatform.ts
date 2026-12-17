@@ -35,3 +35,5 @@ export type { OAuthAccessToken, OAuthTokenResponse, RegisteredOAuthClient } from
 export { createMcpBearerAuthenticator, createOAuthRoutes } from "./remote-platform/oauth/oauthRoutes.js";
 export type { McpBearerAuthenticatorOptions, OAuthRouteOptions } from "./remote-platform/oauth/oauthRoutes.js";
 export { Argon2idApprovalHasher, InitialSetupService } from "./remote-platform/security/initialSetup.js";
+export { createOwnerAuthRoutes, createOwnerSessionAuthenticator } from "./remote-platform/security/ownerAuthRoutes.js";
+export type { OwnerAuthRouteOptions } from "./remote-platform/security/ownerAuthRoutes.js";
