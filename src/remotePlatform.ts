@@ -26,3 +26,5 @@ export { JobRepository } from "./remote-platform/jobs/jobRepository.js";
 export type { RemoteJob, RemoteJobStatus } from "./remote-platform/jobs/jobRepository.js";
 export { ArtifactStore } from "./remote-platform/artifacts/artifactStore.js";
 export type { ArtifactMetadata, ArtifactStoreOptions } from "./remote-platform/artifacts/artifactStore.js";
+export { OwnerSessionService } from "./remote-platform/security/ownerSessions.js";
+export type { OwnerSession } from "./remote-platform/security/ownerSessions.js";
