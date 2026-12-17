@@ -106,7 +106,44 @@ export class ApprovalKeyService {
   }
 
   async verify(key: string): Promise<boolean> {
-    return this.store.transaction(() => this.#verifyWithinTransaction(key));
+    const snapshot = this.store.database
+      .prepare("SELECT argon2id_hash, locked_until FROM approval_key WHERE id = 'active'")
+      .get() as { argon2id_hash: string; locked_until: string | null } | undefined;
+    if (!snapshot) throw new Error("Approval Access Key is not configured");
+    if (snapshot.locked_until && Date.parse(snapshot.locked_until) > Date.now()) return false;
+
+    const validFormat = /^\\d{9}$/u.test(key);
+    const verified = validFormat && await this.hasher.verify(key, snapshot.argon2id_hash);
+    return this.store.transaction(() => {
+      const current = this.store.database
+        .prepare("SELECT argon2id_hash, failed_attempts, locked_until FROM approval_key WHERE id = 'active'")
+        .get() as { argon2id_hash: string; failed_attempts: number; locked_until: string | null } | undefined;
+      if (!current || current.argon2id_hash !== snapshot.argon2id_hash) return false;
+      const now = Date.now();
+      if (current.locked_until && Date.parse(current.locked_until) > now) return false;
+
+      if (verified) {
+        this.store.database
+          .prepare("UPDATE approval_key SET failed_attempts = 0, locked_until = NULL WHERE id = 'active'")
+          .run();
+        this.store.audit({ actor: "owner", eventType: "approval_key.verified" });
+        return true;
+      }
+
+      const failures = current.failed_attempts + 1;
+      const lockedUntil = failures >= this.maxFailures
+        ? new Date(now + this.lockoutMs).toISOString()
+        : null;
+      this.store.database
+        .prepare("UPDATE approval_key SET failed_attempts = ?, locked_until = ? WHERE id = 'active'")
+        .run(failures, lockedUntil);
+      this.store.audit({
+        actor: "owner",
+        eventType: "approval_key.failed",
+        details: { failures, locked: lockedUntil !== null },
+      });
+      return false;
+    });
   }
 
   async rotate(currentKey: string, nextKey: string): Promise<void> {
