@@ -41,6 +41,13 @@ describe("remote platform SQLite foundation", () => {
     await rm(directory, { recursive: true, force: true });
   });
 
+  const createTestOwner = async (): Promise<void> => {
+    await new OwnerSetupService(store, new TestHasher()).createOwner({
+      username: "owner",
+      password: "a-long-test-password-123",
+    });
+  };
+
   it("applies schema migrations and creates exactly one owner", async () => {
     const hasher = new TestHasher();
     const owners = new OwnerSetupService(store, hasher);
@@ -83,7 +90,8 @@ describe("remote platform SQLite foundation", () => {
     expect(row.locked_until).not.toBeNull();
   });
 
-  it("claims jobs atomically and cancels queued jobs before execution", () => {
+  it("claims jobs atomically and cancels queued jobs before execution", async () => {
+    await createTestOwner();
     const jobs = new JobRepository(store);
     const cancelled = jobs.create({
       operation: "inspect_artifact",
@@ -115,6 +123,7 @@ describe("remote platform SQLite foundation", () => {
     ).toThrow("256 KiB");
   });
   it("stores artifacts privately and verifies their content digest", async () => {
+    await createTestOwner();
     const jobs = new JobRepository(store);
     const job = jobs.create({
       operation: "inspect_artifact",
@@ -169,6 +178,7 @@ describe("remote platform SQLite foundation", () => {
   });
 
   it("runs bounded jobs and marks active work cancelled on shutdown", async () => {
+    await createTestOwner();
     const jobs = new JobRepository(store);
     const job = jobs.create({
       operation: "inspect_artifact",
@@ -409,6 +419,7 @@ describe("remote platform SQLite foundation", () => {
   });
 
   it("enforces a hard timeout when a job executor ignores its abort signal", async () => {
+    await createTestOwner();
     const jobs = new JobRepository(store);
     const job = jobs.create({
       operation: "inspect_artifact",
@@ -446,7 +457,8 @@ describe("remote platform SQLite foundation", () => {
       .toThrow("already consumed");
   });
 
-  it("returns the original job for an identical idempotency key and rejects key reuse", () => {
+  it("returns the original job for an identical idempotency key and rejects key reuse", async () => {
+    await createTestOwner();
     const jobs = new JobRepository(store);
     const first = jobs.create({
       operation: "inspect_artifact",
