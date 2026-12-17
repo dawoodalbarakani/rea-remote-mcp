@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { ApprovalKeyService, OwnerSetupService } from "../remote-platform/security/ownerSetup.js";
 import { OwnerSessionService } from "../remote-platform/security/ownerSessions.js";
+import { InitialSetupService } from "../remote-platform/security/initialSetup.js";
+import { createOwnerAuthRoutes } from "../remote-platform/security/ownerAuthRoutes.js";
 import { JobRepository } from "../remote-platform/jobs/jobRepository.js";
 import { JobWorker } from "../remote-platform/jobs/jobWorker.js";
 import { SqliteStore } from "../remote-platform/storage/sqliteStore.js";
@@ -324,6 +326,72 @@ describe("remote platform SQLite foundation", () => {
     expect(response.status).toBe(200);
     const metadata = await response.json() as { code_challenge_methods_supported: string[] };
     expect(metadata.code_challenge_methods_supported).toEqual(["S256"]);
+  });
+
+  it("atomically initializes the single owner and Approval Access Key", async () => {
+    const setup = new InitialSetupService(store, new TestHasher(), new TestHasher());
+    await setup.initialize({
+      username: "owner",
+      password: "a-long-test-password-123",
+      approvalKey: "987654321",
+    });
+
+    expect(setup.isConfigured()).toBe(true);
+    const owner = store.database
+      .prepare("SELECT username, password_hash FROM owner WHERE id = 'owner'")
+      .get() as { username: string; password_hash: string };
+    const approval = store.database
+      .prepare("SELECT argon2id_hash FROM approval_key WHERE id = 'active'")
+      .get() as { argon2id_hash: string };
+
+    expect(owner.username).toBe("owner");
+    expect(owner.password_hash).not.toBe("a-long-test-password-123");
+    expect(approval.argon2id_hash).not.toBe("987654321");
+  });
+
+  it("serves first-run setup and issues an opaque owner session", async () => {
+    const owners = new OwnerSetupService(store, new TestHasher());
+    const sessions = new OwnerSessionService(store);
+    const setup = new InitialSetupService(store, new TestHasher(), new TestHasher());
+    const routes = createOwnerAuthRoutes({
+      issuer: "http://localhost:8787",
+      setup,
+      owners,
+      sessions,
+      secureCookies: false,
+    });
+    const setupPage = routes.find((route) => route.method === "GET" && route.path === "/setup");
+    const setupSubmit = routes.find((route) => route.method === "POST" && route.path === "/setup");
+    expect(setupPage).toBeDefined();
+    expect(setupSubmit).toBeDefined();
+
+    const pageResponse = await setupPage!.handle(new Request("http://localhost:8787/setup"));
+    const pageText = await pageResponse.text();
+    const csrf = /name="csrf" value="([^"]+)"/u.exec(pageText)?.[1];
+    const csrfCookie = pageResponse.headers.get("set-cookie")?.split(";")[0];
+    expect(csrf).toBeTruthy();
+    expect(csrfCookie).toContain("rea_auth_csrf=");
+
+    const form = new URLSearchParams({
+      csrf: csrf!,
+      username: "owner",
+      password: "a-long-test-password-123",
+      approval_key: "987654321",
+    });
+    const response = await setupSubmit!.handle(new Request("http://localhost:8787/setup", {
+      method: "POST",
+      headers: {
+        origin: "http://localhost:8787",
+        cookie: csrfCookie!,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body: form,
+    }));
+    expect(response.status).toBe(303);
+    const cookies = response.headers.get("set-cookie") ?? "";
+    const sessionToken = /rea_owner_session=([^;]+)/u.exec(cookies)?.[1];
+    expect(sessionToken).toBeTruthy();
+    expect(sessions.authenticate(decodeURIComponent(sessionToken!))).toBe(true);
   });
 
 });
