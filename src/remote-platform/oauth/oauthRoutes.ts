@@ -344,3 +344,54 @@ export const createOAuthRoutes = (options: OAuthRouteOptions): readonly Streamab
   ];
   return routes;
 };
+
+
+export interface McpBearerAuthenticatorOptions {
+  readonly service: OAuthAuthorizationServer;
+  readonly resource: string;
+  readonly resourceMetadataUrl: string;
+}
+
+export const createMcpBearerAuthenticator = (
+  options: McpBearerAuthenticatorOptions,
+): ((request: Request) => Response | undefined) => {
+  const resource = new URL(options.resource).toString().replace(/\/$/u, "");
+  const challenge = `Bearer resource_metadata="${options.resourceMetadataUrl}"`;
+  return (request) => {
+    const authorization = request.headers.get("authorization") ?? "";
+    const match = /^Bearer ([A-Za-z0-9_-]{40,60})$/iu.exec(authorization);
+    if (!match?.[1]) {
+      return new Response(null, {
+        status: 401,
+        headers: {
+          "www-authenticate": challenge,
+          "cache-control": "no-store",
+        },
+      });
+    }
+    try {
+      const token = options.service.authenticateAccessToken(match[1], resource);
+      if (!token.scope.includes("rea:read")) {
+        return Response.json(
+          { error: "insufficient_scope", error_description: "rea:read scope is required" },
+          {
+            status: 403,
+            headers: {
+              "www-authenticate": `${challenge}, error="insufficient_scope", scope="rea:read"`,
+              "cache-control": "no-store",
+            },
+          },
+        );
+      }
+      return undefined;
+    } catch {
+      return new Response(null, {
+        status: 401,
+        headers: {
+          "www-authenticate": `${challenge}, error="invalid_token"`,
+          "cache-control": "no-store",
+        },
+      });
+    }
+  };
+};
