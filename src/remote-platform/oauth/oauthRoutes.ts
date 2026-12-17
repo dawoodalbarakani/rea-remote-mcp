@@ -387,13 +387,7 @@ const readMcpMethods = async (request: Request): Promise<readonly string[] | und
   }
 };
 
-const isPublicMcpRequest = async (request: Request): Promise<boolean> => {
-  const methods = await readMcpMethods(request);
-  return methods !== undefined && methods.every((method) => PUBLIC_MCP_METHODS.has(method));
-};
 
-const isToolCallRequest = async (request: Request): Promise<boolean> =>
-  (await readMcpMethods(request))?.every((method) => method === "tools/call") ?? false;
 
 /**
  * Authenticates protected MCP requests and leaves only initialization/list
@@ -429,8 +423,11 @@ export const createMcpBearerAuthenticator = (
   });
 
   return async (request) => {
-    const publicMethod = await isPublicMcpRequest(request);
-    const toolCall = await isToolCallRequest(request);
+    const methods = await readMcpMethods(request);
+    const publicMethod = methods !== undefined &&
+      methods.every((method) => PUBLIC_MCP_METHODS.has(method));
+    const toolCall = methods !== undefined &&
+      methods.every((method) => method === "tools/call");
     const hasBearer = request.headers.has("authorization");
     if ((publicMethod || toolCall) && !hasBearer) return undefined;
     return gate(request);
