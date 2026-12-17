@@ -15,6 +15,12 @@ export interface RemoteJob {
   readonly errorSummary?: string;
 }
 
+const redactErrorSummary = (value: string): string =>
+  value
+    .replace(/Bearer\s+[A-Za-z0-9._~-]+/giu, "Bearer [REDACTED]")
+    .replace(/(password|token|secret|api[_-]?key|authorization)\s*[:=]\s*[^\s,;]+/giu, "$1=[REDACTED]")
+    .slice(0, 1000);
+
 const toJob = (row: Record<string, unknown>): RemoteJob => ({
   id: String(row.id),
   operation: String(row.operation),
@@ -139,7 +145,7 @@ export class JobRepository {
         outcome.status,
         finishedAt,
         outcome.status === "failed" ? outcome.errorCode : null,
-        outcome.status === "failed" ? outcome.errorSummary.slice(0, 1000) : null,
+        outcome.status === "failed" ? redactErrorSummary(outcome.errorSummary) : null,
         id,
       );
     if (Number(result.changes) !== 1) throw new Error("Job is not running");
