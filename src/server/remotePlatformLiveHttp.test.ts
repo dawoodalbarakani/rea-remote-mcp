@@ -32,16 +32,22 @@ type LiveTokens = {
   codeVerifier: string;
 };
 
-const issueLiveTokens = async (
-  runtime: LiveRuntime,
-  base: string,
-  issuer: string,
-  client: LiveClient,
-): Promise<LiveTokens> => {
-  await runtime.ownerSetup.createOwner({
-    username: "owner",
-    password: "long-live-http-test-password",
-  });
+const issueLiveTokens = async (input: {
+  runtime: LiveRuntime;
+  base: string;
+  issuer: string;
+  client: LiveClient;
+  requestedScope?: string;
+  setupOwner?: boolean;
+}): Promise<LiveTokens> => {
+  const { runtime, base, issuer, client } = input;
+  const requestedScope =
+    input.requestedScope ?? "rea:read rea:execute offline_access";
+  if (input.setupOwner !== false)
+    await runtime.ownerSetup.createOwner({
+      username: "owner",
+      password: "long-live-http-test-password",
+    });
   const ownerSession = runtime.sessions.create();
   const verifier = randomBytes(32).toString("base64url");
   const challenge = createHash("sha256")
@@ -53,7 +59,7 @@ const issueLiveTokens = async (
     client_id: String(client.client_id),
     redirect_uri: "https://chatgpt.com/connector/oauth/callback",
     response_type: "code",
-    scope: "rea:read rea:execute offline_access",
+    scope: requestedScope,
     state,
     code_challenge: challenge,
     code_challenge_method: "S256",
@@ -76,7 +82,7 @@ const issueLiveTokens = async (
     client_id: String(client.client_id),
     redirect_uri: "https://chatgpt.com/connector/oauth/callback",
     response_type: "code",
-    scope: "rea:read rea:execute offline_access",
+    scope: requestedScope,
     state,
     code_challenge: challenge,
     code_challenge_method: "S256",
@@ -122,7 +128,8 @@ const issueLiveTokens = async (
     scope: string;
   };
   expect(tokens.scope).toContain("rea:read");
-  expect(tokens.scope).toContain("rea:execute");
+  if (requestedScope.includes("rea:execute"))
+    expect(tokens.scope).toContain("rea:execute");
   return { ...tokens, authorizationCode: code!, codeVerifier: verifier };
 };
 
@@ -196,6 +203,37 @@ const exerciseMcpProtocol = async (
     "resource_metadata=",
   );
   await invalidBearerResponse.body?.cancel();
+};
+
+const exerciseInsufficientScope = async (
+  base: string,
+  readOnlyAccessToken: string,
+): Promise<void> => {
+  const transport = new StreamableHTTPClientTransport(new URL(base + "/mcp"), {
+    authProvider: { token: async () => readOnlyAccessToken },
+  });
+  const client = new Client({
+    name: "rea-protocol-insufficient-scope",
+    version: "1",
+  });
+  await client.connect(transport);
+  const result = await client.callTool({
+    name: "protocol_probe",
+    arguments: { value: "read-only" },
+  });
+  expect(result.isError).toBe(true);
+  expect(result.content).toEqual([
+    {
+      type: "text",
+      text: "The following OAuth scopes are required: rea:execute",
+    },
+  ]);
+  const challenges = result._meta?.["mcp/www_authenticate"];
+  expect(challenges).toEqual([
+    expect.stringContaining('error="insufficient_scope"'),
+  ]);
+  expect(String(challenges)).toContain('scope="rea:execute rea:read"');
+  await client.close();
 };
 
 const verifyTokenLifecycle = async (input: {
@@ -389,8 +427,19 @@ it("serves live OAuth and authenticated MCP protocol operations over HTTP", asyn
       "https://chatgpt.com/connector/oauth/callback",
     ]);
 
-    const tokens = await issueLiveTokens(runtime, base, issuer, client);
+    const tokens = await issueLiveTokens({ runtime, base, issuer, client });
     await exerciseMcpProtocol(base, tokens.access_token);
+    const readOnlyTokens = await issueLiveTokens({
+      runtime,
+      base,
+      issuer,
+      client,
+      requestedScope: "rea:read offline_access",
+      setupOwner: false,
+    });
+    expect(readOnlyTokens.scope).toContain("rea:read");
+    expect(readOnlyTokens.scope).not.toContain("rea:execute");
+    await exerciseInsufficientScope(base, readOnlyTokens.access_token);
     await verifyTokenLifecycle({ runtime, base, issuer, client, tokens });
   } finally {
     await listener.close();
