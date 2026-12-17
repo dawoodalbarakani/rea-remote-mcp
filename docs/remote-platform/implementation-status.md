@@ -29,6 +29,16 @@ Branch: `feature/remote-mcp-platform`
 - Added focused tests for disabled-by-default behavior, valid configuration, missing values, origin mismatch, relative storage paths, and invalid ports. These tests are authored but not executed.
 - This parser is preparatory only: it is not yet wired into `runEager` or the CLI. No environment variable currently activates the remote runtime.
 
+## REA lifecycle integration
+
+- The eager REA runtime now parses the opt-in remote-platform settings and starts the protected Remote MCP HTTP listener against the same `BinarySession` used by the local REA transport.
+- Remote listener startup occurs after the initial target has opened. Both listeners share the existing session; the local MCP transport remains enabled and unchanged.
+- Remote listener shutdown is joined to the existing REA shutdown lifecycle, including prepare-shutdown and cleanup error aggregation. If local transport startup fails after the remote listener starts, shutdown closes both.
+- Enabling the remote platform bypasses the deferred startup fast path so configuration and lifecycle integration cannot be skipped.
+- `REA_REMOTE_PLATFORM_ALLOWED_HOSTS` supports comma-separated host/IP allowlists for non-loopback binds. The listener still applies its existing Host/Origin protections.
+- Configuration is disabled by default. When enabled, the listener requires explicit issuer/resource URLs, port, and absolute SQLite/artifact paths.
+- Integration is committed but not typechecked or test-executed. End-to-end OAuth/ChatGPT connector validation and public reverse-proxy deployment remain outstanding.
+
 ## Important integration boundary
 
 The reusable HTTP starter is **not yet connected to the normal REA CLI/service lifecycle**. The existing `rea mcp --http` path currently uses the ordinary REA HTTP transport and does not create the remote-platform SQLite runtime, owner setup routes, OAuth authorization server, or bearer-protected remote MCP composition. Do not describe that CLI path as a ready-to-deploy authenticated remote platform.
