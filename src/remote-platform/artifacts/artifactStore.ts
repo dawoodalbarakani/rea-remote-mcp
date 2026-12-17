@@ -2,6 +2,7 @@ import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { constants } from "node:fs";
 import { mkdir, lstat, open, realpath, rm } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
+import { OwnedFileHandle } from "../../filesystem/OwnedFileHandle.js";
 import type { SqliteStore } from "../storage/sqliteStore.js";
 
 const DEFAULT_MAX_ARTIFACT_BYTES = 50 * 1024 * 1024;
@@ -122,20 +123,21 @@ export class ArtifactStore {
     const hash = digest(bytes).toString("hex");
     const createdAt = new Date().toISOString();
     const filename = safeFilename(input.filename);
-    const file = await open(
+    const owner = new OwnedFileHandle(await open(
       path,
       constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW,
       0o600,
-    );
+    ));
+    const file = owner.handle;
     try {
       await file.writeFile(bytes);
       await file.sync();
     } catch (error) {
-      await file.close();
+      await owner.close();
       await rm(path, { force: true });
       throw error;
     }
-    await file.close();
+    await owner.close();
 
     try {
       this.store.database
@@ -182,7 +184,8 @@ export class ArtifactStore {
     ) {
       throw new Error("Invalid artifact storage key");
     }
-    const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    const owner = new OwnedFileHandle(await open(path, constants.O_RDONLY | constants.O_NOFOLLOW));
+    const file = owner.handle;
     try {
       const info = await file.stat();
       if (!info.isFile() || info.size !== row.byte_length || info.size > this.#maxBytes) {
@@ -196,7 +199,7 @@ export class ArtifactStore {
       }
       return { metadata: toMetadata(row), bytes };
     } finally {
-      await file.close();
+      await owner.close();
     }
   }
 }
