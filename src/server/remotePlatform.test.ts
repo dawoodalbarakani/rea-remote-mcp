@@ -1,4 +1,5 @@
 import { mkdtemp, rm } from "node:fs/promises";
+import { createHash, randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -9,6 +10,7 @@ import { JobRepository } from "../remote-platform/jobs/jobRepository.js";
 import { JobWorker } from "../remote-platform/jobs/jobWorker.js";
 import { SqliteStore } from "../remote-platform/storage/sqliteStore.js";
 import { ArtifactStore } from "../remote-platform/artifacts/artifactStore.js";
+import { OAuthAuthorizationServer, OAuthError } from "../remote-platform/oauth/oauthAuthorizationServer.js";
 
 class TestHasher {
   async hash(value: string): Promise<string> {
@@ -180,6 +182,75 @@ describe("remote platform SQLite foundation", () => {
 
     await worker.run(shutdown.signal);
     expect(jobs.get(job.id).status).toBe("cancelled");
+  });
+
+  it("enforces OAuth PKCE, single-use codes, token rotation, and reuse revocation", () => {
+    const oauth = new OAuthAuthorizationServer(store, "https://rea.example.com");
+    const client = oauth.registerClient({
+      clientName: "ChatGPT",
+      redirectUris: ["https://chatgpt.com/connector/oauth/callback"],
+    });
+    const verifier = randomBytes(32).toString("base64url");
+    const challenge = createHash("sha256").update(verifier, "ascii").digest("base64url");
+    const resource = "https://rea.example.com/mcp";
+    const authorization = oauth.createAuthorizationCode({
+      clientId: client.clientId,
+      redirectUri: client.redirectUris[0]!,
+      codeChallenge: challenge,
+      codeChallengeMethod: "S256",
+      scope: "rea:read rea:execute",
+      resource,
+    });
+    const tokens = oauth.exchangeAuthorizationCode({
+      clientId: client.clientId,
+      code: authorization.code,
+      redirectUri: client.redirectUris[0]!,
+      codeVerifier: verifier,
+    });
+
+    expect(oauth.authenticateAccessToken(tokens.access_token, resource).scope)
+      .toEqual(["rea:read", "rea:execute"]);
+    expect(() => oauth.exchangeAuthorizationCode({
+      clientId: client.clientId,
+      code: authorization.code,
+      redirectUri: client.redirectUris[0]!,
+      codeVerifier: verifier,
+    })).toThrowError(OAuthError);
+
+    const rotated = oauth.refresh({
+      clientId: client.clientId,
+      refreshToken: tokens.refresh_token,
+    });
+    expect(oauth.authenticateAccessToken(rotated.access_token, resource).clientId)
+      .toBe(client.clientId);
+
+    expect(() => oauth.refresh({
+      clientId: client.clientId,
+      refreshToken: tokens.refresh_token,
+    })).toThrow("reuse detected");
+    expect(() => oauth.authenticateAccessToken(rotated.access_token, resource))
+      .toThrow("invalid or expired");
+  });
+
+  it("rejects insecure OAuth redirect URIs and non-S256 PKCE", () => {
+    const oauth = new OAuthAuthorizationServer(store, "https://rea.example.com");
+    expect(() => oauth.registerClient({
+      clientName: "Bad client",
+      redirectUris: ["http://example.com/callback"],
+    })).toThrow("HTTPS");
+
+    const client = oauth.registerClient({
+      clientName: "Local client",
+      redirectUris: ["http://localhost:4567/callback"],
+    });
+    expect(() => oauth.createAuthorizationCode({
+      clientId: client.clientId,
+      redirectUri: client.redirectUris[0]!,
+      codeChallenge: "not-a-pkce-challenge",
+      codeChallengeMethod: "plain",
+      scope: "rea:read",
+      resource: "https://rea.example.com/mcp",
+    })).toThrow("PKCE S256");
   });
 
 });
