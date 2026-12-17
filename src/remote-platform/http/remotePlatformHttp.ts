@@ -15,10 +15,7 @@ import type { McpRequestContext } from "@modelcontextprotocol/server";
 
 type McpAuthInfo = NonNullable<McpRequestContext["authInfo"]>;
 
-export const REMOTE_MCP_REQUIRED_SCOPES = [
-  "rea:read",
-  "rea:execute",
-] as const;
+export const REMOTE_MCP_REQUIRED_SCOPES = ["rea:read", "rea:execute"] as const;
 
 export interface RemotePlatformHttpOptions {
   readonly issuer: string;
