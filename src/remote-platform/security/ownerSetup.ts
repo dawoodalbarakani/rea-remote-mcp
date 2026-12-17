@@ -219,10 +219,21 @@ export class ApprovalKeyService {
 
   async rotate(currentKey: string, nextKey: string): Promise<void> {
     this.#validate(nextKey);
+    const snapshot = this.store.database
+      .prepare("SELECT argon2id_hash FROM approval_key WHERE id = 'active'")
+      .get() as { argon2id_hash: string } | undefined;
     const currentValid = await this.verify(currentKey);
-    if (!currentValid) throw new Error("Current Approval Access Key is invalid or locked");
+    if (!snapshot || !currentValid) {
+      throw new Error("Current Approval Access Key is invalid or locked");
+    }
     const encoded = await this.hasher.hash(nextKey);
     this.store.transaction(() => {
+      const current = this.store.database
+        .prepare("SELECT argon2id_hash FROM approval_key WHERE id = 'active'")
+        .get() as { argon2id_hash: string } | undefined;
+      if (!current || current.argon2id_hash !== snapshot.argon2id_hash) {
+        throw new Error("Approval Access Key changed while rotating");
+      }
       this.store.database
         .prepare("UPDATE approval_key SET argon2id_hash = ?, changed_at = ?, failed_attempts = 0, locked_until = NULL WHERE id = 'active'")
         .run(encoded, new Date().toISOString());
