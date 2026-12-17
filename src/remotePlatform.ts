@@ -34,3 +34,4 @@ export { OAuthAuthorizationServer, OAuthError } from "./remote-platform/oauth/oa
 export type { OAuthAccessToken, OAuthTokenResponse, RegisteredOAuthClient } from "./remote-platform/oauth/oauthAuthorizationServer.js";
 export { createMcpBearerAuthenticator, createOAuthRoutes } from "./remote-platform/oauth/oauthRoutes.js";
 export type { McpBearerAuthenticatorOptions, OAuthRouteOptions } from "./remote-platform/oauth/oauthRoutes.js";
+export { Argon2idApprovalHasher, InitialSetupService } from "./remote-platform/security/initialSetup.js";
