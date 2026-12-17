@@ -47,17 +47,43 @@ const htmlEscape = (value: string): string =>
     "'": "&#39;",
   })[character] ?? character);
 
+
+const readTextLimited = async (request: Request, maxBytes: number): Promise<string> => {
+  const declaredLength = Number(request.headers.get("content-length") ?? "0");
+  if (declaredLength > maxBytes) throw new OAuthError("invalid_request", "Request body is too large");
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new OAuthError("invalid_request", "Request body is too large");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+};
+
 const parseForm = async (request: Request): Promise<URLSearchParams> => {
   const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
   if (type !== "application/x-www-form-urlencoded") {
     throw new OAuthError("invalid_request", "Expected application/x-www-form-urlencoded");
   }
-  const length = Number(request.headers.get("content-length") ?? "0");
-  if (length > 16 * 1024) throw new OAuthError("invalid_request", "Request body is too large");
-  const body = await request.text();
-  if (Buffer.byteLength(body, "utf8") > 16 * 1024) {
-    throw new OAuthError("invalid_request", "Request body is too large");
-  }
+  const body = await readTextLimited(request, 16 * 1024);
   return new URLSearchParams(body);
 };
 
@@ -134,35 +160,38 @@ export const createOAuthRoutes = (options: OAuthRouteOptions): readonly Streamab
           if (contentType !== "application/json") {
             throw new OAuthError("invalid_client_metadata", "Expected application/json");
           }
-          const length = Number(request.headers.get("content-length") ?? "0");
-          if (length > 16 * 1024) throw new OAuthError("invalid_client_metadata", "Metadata is too large");
-          const rawBody = await request.text();
-          if (Buffer.byteLength(rawBody, "utf8") > 16 * 1024) throw new OAuthError("invalid_client_metadata", "Metadata is too large");
-          const body = JSON.parse(rawBody) as {
+          const rawBody = await readTextLimited(request, 16 * 1024);
+          let body: {
             client_name?: unknown;
             redirect_uris?: unknown;
             grant_types?: unknown;
             response_types?: unknown;
             token_endpoint_auth_method?: unknown;
           };
+          try {
+            body = JSON.parse(rawBody) as typeof body;
+          } catch {
+            throw new OAuthError("invalid_client_metadata", "Client metadata must be valid JSON");
+          }
+          /* validated metadata follows */ const metadata = body as {
           if (
-            body.grant_types !== undefined &&
-            (!Array.isArray(body.grant_types) || body.grant_types.some((v) => v !== "authorization_code" && v !== "refresh_token"))
+            metadata.grant_types !== undefined &&
+            (!Array.isArray(body.grant_types) || metadata.grant_types.some((v) => v !== "authorization_code" && v !== "refresh_token"))
           ) throw new OAuthError("invalid_client_metadata", "Unsupported grant type");
           if (
-            body.response_types !== undefined &&
-            (!Array.isArray(body.response_types) || body.response_types.some((v) => v !== "code"))
+            metadata.response_types !== undefined &&
+            (!Array.isArray(metadata.response_types) || metadata.response_types.some((v) => v !== "code"))
           ) throw new OAuthError("invalid_client_metadata", "Only authorization code response is supported");
-          if (body.token_endpoint_auth_method !== undefined && body.token_endpoint_auth_method !== "none") {
+          if (metadata.token_endpoint_auth_method !== undefined && body.token_endpoint_auth_method !== "none") {
             throw new OAuthError("invalid_client_metadata", "Only public clients using token_endpoint_auth_method none are supported");
           }
-          if (typeof body.client_name !== "string" || !Array.isArray(body.redirect_uris) ||
-              body.redirect_uris.some((uri) => typeof uri !== "string")) {
+          if (typeof metadata.client_name !== "string" || !Array.isArray(metadata.redirect_uris) ||
+              metadata.redirect_uris.some((uri) => typeof uri !== "string")) {
             throw new OAuthError("invalid_client_metadata", "client_name and redirect_uris are required");
           }
           const client = options.service.registerClient({
-            clientName: body.client_name,
-            redirectUris: body.redirect_uris as string[],
+            clientName: metadata.client_name,
+            redirectUris: metadata.redirect_uris as string[],
           });
           return json({
             client_id: client.clientId,
@@ -185,7 +214,8 @@ export const createOAuthRoutes = (options: OAuthRouteOptions): readonly Streamab
           const authenticated = await options.authenticateOwner(request);
           if (!authenticated) {
             const login = new URL(loginPath, issuer);
-            login.searchParams.set("return_to", request.url);
+            const current = new URL(request.url);
+            login.searchParams.set("return_to", current.pathname + current.search);
             return Response.redirect(login, 302);
           }
           const url = new URL(request.url);
