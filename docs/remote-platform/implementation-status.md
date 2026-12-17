@@ -6,53 +6,51 @@ Branch: `feature/remote-mcp-platform`
 
 - Versioned SQLite schema for owner, sessions, OAuth persistence, approval-key state, jobs, artifacts, audit events, execution nodes, and job leases.
 - SQLite store with WAL, foreign-key enforcement, full synchronous durability, bounded busy timeout, migration tracking, and restrictive database-file permissions.
-- One-time single-owner bootstrap service with a pluggable Argon2id port; no weak fallback is provided.
+- One-time single-owner bootstrap service with native Node.js Argon2id support and an injectable Argon2id port; no weak fallback is provided.
 - Opaque owner sessions with SHA-256 token digests, expiry, revocation, and pruning.
-- Nine-digit Approval Access Key service with an Argon2id adapter contract, failed-attempt lockout, audit events, and key rotation invalidating outstanding grants.
+- Nine-digit Approval Access Key service with Argon2id hashing, failed-attempt lockout, audit events, and key rotation invalidating outstanding grants.
 - Cryptographically generated nine-digit setup key helper.
 - Persistent job repository with bounded inputs, operation identifier validation, transactional claiming, idempotency keys, cancellation, and terminal states.
 - Bounded job worker with configurable concurrency, execution deadline, shutdown cancellation, and cooperative cancellation polling.
 - Private artifact storage using generated storage identifiers, restrictive file permissions, media-type and size allowlists, expiry checks, and SHA-256 integrity verification.
-- Initial architecture and security model documents.
-- Focused Vitest coverage for migrations, owner bootstrap, approval-key lockout, sessions, job lifecycle, worker shutdown, and artifact integrity/limits.
+- OAuth Authorization Server and Protected Resource metadata, Dynamic Client Registration for public clients, Authorization Code + PKCE S256, resource-bound access tokens, refresh rotation/reuse revocation, and token revocation.
+- Owner setup/login/logout routes with CSRF protection, secure session cookies, and login lockout; a minimal Arabic first-run/dashboard UI exists.
+- Bearer-token admission and per-tool OAuth scope metadata are composable into the existing Streamable HTTP server.
+- Reusable `createRemotePlatformRuntime` and `startRemotePlatformHttp` composition functions exist. The HTTP starter passes owner/OAuth routes and the bearer authenticator to the existing HTTP transport, and configures the REA MCP server with required OAuth scopes/resource metadata.
+- Focused source tests have been authored for SQLite migrations, owner bootstrap, approval-key lockout, sessions, job lifecycle, worker shutdown, artifact integrity/limits, OAuth flows, first-run setup, and native Argon2id behavior.
+
+## Important integration boundary
+
+The reusable HTTP starter is **not yet connected to the normal REA CLI/service lifecycle**. The existing `rea mcp --http` path currently uses the ordinary REA HTTP transport and does not create the remote-platform SQLite runtime, owner setup routes, OAuth authorization server, or bearer-protected remote MCP composition. Do not describe that CLI path as a ready-to-deploy authenticated remote platform.
+
+The existing runtime helper requires a fully constructed REA analysis source/session. The CLI integration must therefore reuse the established startup sequence (configuration loading, initial target/session creation, optional-provider ownership, signal handling, transport shutdown) rather than bypassing it or creating a second unmanaged REA runtime. The integration also needs explicit remote-platform configuration for issuer/resource URLs and private database/artifact paths, with safe defaults and startup validation.
 
 ## Not implemented yet
 
-- Production Argon2id package adapter and dependency lockfile update (the application requires an injected Argon2id port and deliberately has no weak fallback).
-- Full operational dashboard pages, job/artifact management views, and production visual design system (a minimal Arabic owner landing page exists).
-- A real ChatGPT connector compatibility test.
-- Main application CLI/service entrypoint and lifecycle wiring (the reusable HTTP starter exists); REA runtime process supervision and job-executor adapter.
-- Hybrid remote worker enrollment, signed task leases, and node revocation.
-- Artifact cleanup/retention worker and upload ingress.
-- Container image, health checks, deployment manifests, and Coolify configuration.
+- Main application CLI/service entrypoint and lifecycle wiring for the remote platform.
+- A production-grade job executor adapter connected to REA analysis operations, including process-tree cancellation and bounded resource controls.
+- Full operational dashboard pages, job/artifact management views, and production visual design system.
+- A real ChatGPT connector compatibility test, including DCR callback handling, consent redirect, token exchange, refresh, and authenticated MCP requests.
+- Hybrid remote worker enrollment, authenticated node credentials, signed task leases, heartbeats, and node revocation.
+- Artifact upload ingress and retention/cleanup worker.
+- Container image, health/readiness checks, deployment manifests, and Coolify configuration.
+- Review and hardening of SQLite database-file path race/symlink behavior and artifact-directory edge cases.
+
+## Runtime requirements
+
+- Native password hashing uses Node.js built-in Argon2id and requires Node.js 24.7 or newer. The platform fails closed when the native provider is unavailable unless an explicit Argon2id adapter is injected.
+- The upstream REA package may support older Node.js versions; enabling the remote platform therefore has a stricter runtime requirement.
 
 ## Verification
 
-The test cases have been authored but have **not yet been executed**. No GitHub Actions run exists for this branch. Typecheck, lint, formatting, knip, integration, security, and container-build results are therefore pending.
+The tests have been authored but have **not yet been executed** in this environment. No successful GitHub Actions run is recorded for the branch. Typecheck, lint, formatting, knip, integration, security, and container-build results remain pending. The earlier local clone attempt failed because the environment could not resolve GitHub DNS; this is an environment limitation, not a passing test result.
 
 ## Safety
 
-No Coolify server, deployment, production environment, or upstream `morluto/rea` repository has been changed. No API tokens or approval keys have been read or stored as part of this work.
-
-## OAuth and remote MCP increment (current branch)
-
-- Authorization Server Metadata at `/.well-known/oauth-authorization-server`.
-- Protected Resource Metadata at `/.well-known/oauth-protected-resource` and the path-specific `/.well-known/oauth-protected-resource/mcp`.
-- Dynamic Client Registration for public clients using `token_endpoint_auth_method=none`; registration is bounded and accepts exact HTTPS callback URIs (localhost HTTP only for local development).
-- Authorization Code + PKCE S256 with exact redirect URI matching, short-lived one-time codes, and owner approval screen.
-- Token and refresh exchanges require the same `resource` indicator used during authorization; access tokens are bound to that resource.
-- Ten-minute access tokens, rotating refresh tokens, family revocation on refresh-token reuse, and token revocation.
-- Optional bearer-token admission hook on the existing Streamable HTTP `/mcp` endpoint. Local REA transport behavior remains unchanged unless the hook is configured.
-- Per-tool OAuth securitySchemes and required-scope checks are wired through the REA MCP server; missing credentials return \`_meta[\"mcp/www_authenticate\"]\` tool errors.
-- Arabic first-run setup, owner login/logout, and a minimal dashboard landing page use one-time setup, CSRF double-submit cookies, secure session cookies, and login lockout.
-- OAuth-focused source tests cover PKCE, replay, refresh rotation/reuse, audience binding, metadata, and bearer admission; first-run tests cover atomic owner/key setup and session issuance.
+No Coolify server, deployment, production environment, or upstream `morluto/rea` repository has been changed. No Coolify API token, approval key, or other credential has been read or stored as part of this work.
 
 ## ChatGPT compatibility notes
 
-- The current implementation advertises DCR and public-client token exchange; it does not advertise CIMD or issuer-bound authorization responses.
-- ChatGPT should therefore register a client and provide its exact callback URI in DCR metadata. The server does not hard-code a callback URI; use the exact redirect URI shown in the ChatGPT MCP connection setup UI.
-- A successful MCP connection still requires composition to wire the bearer guard into `serveStreamableHttp`, issue owner session cookies, and add MCP tool-level `securitySchemes` / OAuth challenge metadata. Those integration items are not yet complete.
-- Do not expose this branch publicly until those remaining items and end-to-end connector tests pass.
+The implementation currently advertises DCR and public-client token exchange; it does not advertise CIMD or issuer-bound authorization responses. The expected ChatGPT flow is to register a client and submit the exact callback URI supplied by the ChatGPT MCP connection UI. This remains a hypothesis until verified with an actual connector session.
 
-
-Native password hashing implementation and runtime constraints are documented in `docs/remote-platform/runtime.md`. The native Argon2id tests are authored but have not yet been executed in this environment.
+Do not expose this branch publicly or call it production-ready until CLI lifecycle integration, the real connector test, test execution, and deployment hardening are complete.
