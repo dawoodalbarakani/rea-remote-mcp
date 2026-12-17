@@ -12,10 +12,17 @@ import { startRemotePlatformHttp } from "../remote-platform/runtime/startRemoteP
 
 const createRuntime = () => ({
   http: {
-    routes: [{ method: "GET" as const, path: "/health", handle: () => Response.json({ ok: true }) }],
+    routes: [
+      {
+        method: "GET" as const,
+        path: "/health",
+        handle: () => Response.json({ ok: true }),
+      },
+    ],
     authorizeMcpRequest: vi.fn(async () => undefined),
     remoteOAuthScopes: ["rea:read", "rea:execute"] as const,
-    remoteOAuthResourceMetadataUrl: "https://rea.example/.well-known/oauth-protected-resource/mcp",
+    remoteOAuthResourceMetadataUrl:
+      "https://rea.example/.well-known/oauth-protected-resource/mcp",
   },
   close: vi.fn(),
 });
