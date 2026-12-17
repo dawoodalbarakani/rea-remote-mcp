@@ -69,7 +69,7 @@ export const parseRemotePlatformConfig = (
   try {
     const host = environment.REA_REMOTE_PLATFORM_HOST?.trim() || "127.0.0.1";
     const portText = required(environment, "REA_REMOTE_PLATFORM_PORT");
-    if (!/^\\d{1,5}$/u.test(portText)) {
+    if (!/^\d{1,5}$/u.test(portText)) {
       throw new Error("REA_REMOTE_PLATFORM_PORT must be an integer from 1 to 65535");
     }
     const port = Number(portText);
