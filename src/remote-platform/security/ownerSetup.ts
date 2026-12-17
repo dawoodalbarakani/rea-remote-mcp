@@ -227,7 +227,12 @@ export class ApprovalKeyService {
     const now = Date.now();
     if (row.locked_until && Date.parse(row.locked_until) > now) return false;
 
-    const verified = /^\d{9}$/u.test(key) && await this.hasher.verify(key, row.argon2id_hash);
+    const validFormat = /^\d{9}$/u.test(key);
+    const matches = await this.hasher.verify(
+      validFormat ? key : "000000000",
+      row.argon2id_hash,
+    );
+    const verified = validFormat && matches;
     if (verified) {
       this.store.database
         .prepare("UPDATE approval_key SET failed_attempts = 0, locked_until = NULL WHERE id = 'active'")
