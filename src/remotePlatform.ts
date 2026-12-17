@@ -41,3 +41,5 @@ export { createRemotePlatformHttp, REMOTE_MCP_REQUIRED_SCOPES } from "./remote-p
 export type { RemotePlatformHttpIntegration, RemotePlatformHttpOptions } from "./remote-platform/http/remotePlatformHttp.js";
 export { createRemotePlatformRuntime } from "./remote-platform/runtime/createRemotePlatformRuntime.js";
 export type { RemotePlatformRuntimeOptions } from "./remote-platform/runtime/createRemotePlatformRuntime.js";
+export { startRemotePlatformHttp } from "./remote-platform/runtime/startRemotePlatformHttp.js";
+export type { RemotePlatformRuntimeHandle, StartRemotePlatformHttpOptions } from "./remote-platform/runtime/startRemotePlatformHttp.js";
