@@ -41,7 +41,7 @@ export interface RemotePlatformHttpIntegration {
  * Composes the owner setup/login UI, OAuth authorization endpoints, and
  * per-request MCP bearer verification. Pass the returned routes and
  * authorizeMcpRequest callback to serveStreamableHttp, and pass
- * REMOTE_MCP_REQUIRED_SCOPES to createServer({ remoteOAuthScopes }).
+ * remoteOAuthScopes and remoteOAuthResourceMetadataUrl to createServer options.
  */
 export const createRemotePlatformHttp = (
   options: RemotePlatformHttpOptions,
