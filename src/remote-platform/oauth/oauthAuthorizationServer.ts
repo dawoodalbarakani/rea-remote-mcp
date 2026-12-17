@@ -214,7 +214,14 @@ export class OAuthAuthorizationServer {
       if (Number(consumed.changes) !== 1) {
         throw new OAuthError("invalid_grant", "Authorization code has already been used");
       }
-      return this.#issueTokenPair(input.clientId, row.scope, row.resource);
+      const tokens = this.#issueTokenPair(input.clientId, row.scope, row.resource);
+      this.store.audit({
+        actor: "oauth",
+        eventType: "oauth.token_pair_issued",
+        subjectId: input.clientId,
+        details: { scope: row.scope },
+      });
+      return tokens;
     });
   }
 
