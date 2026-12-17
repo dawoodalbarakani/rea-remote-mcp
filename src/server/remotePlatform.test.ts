@@ -9,6 +9,7 @@ import { OwnerSessionService } from "../remote-platform/security/ownerSessions.j
 import { InitialSetupService } from "../remote-platform/security/initialSetup.js";
 import { createOwnerAuthRoutes } from "../remote-platform/security/ownerAuthRoutes.js";
 import { createRemotePlatformRuntime } from "../remote-platform/runtime/createRemotePlatformRuntime.js";
+import { createNodeArgon2idPort, supportsNativeArgon2id } from "../remote-platform/security/nodeArgon2id.js";
 import { JobRepository } from "../remote-platform/jobs/jobRepository.js";
 import { JobWorker } from "../remote-platform/jobs/jobWorker.js";
 import { SqliteStore } from "../remote-platform/storage/sqliteStore.js";
@@ -489,4 +490,17 @@ describe("remote platform SQLite foundation", () => {
     await runtime.close();
   });
 
+});
+
+describe.skipIf(!supportsNativeArgon2id())("native Node Argon2id adapter", () => {
+  it("writes a PHC Argon2id hash and verifies only the original password", async () => {
+    const argon2id = createNodeArgon2idPort();
+    const encoded = await argon2id.hash("a long test password with sufficient entropy");
+    expect(encoded).toMatch(/^\$argon2id\$v=19\$m=65536,t=3,p=1\$/u);
+    await expect(argon2id.verify(encoded, "a long test password with sufficient entropy"))
+      .resolves.toBe(true);
+    await expect(argon2id.verify(encoded, "a different password")).resolves.toBe(false);
+    await expect(argon2id.verify("not-a-phc-hash", "a different password"))
+      .resolves.toBe(false);
+  });
 });
