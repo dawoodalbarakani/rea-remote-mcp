@@ -39,3 +39,5 @@ export { createOwnerAuthRoutes, createOwnerSessionAuthenticator } from "./remote
 export type { OwnerAuthRouteOptions } from "./remote-platform/security/ownerAuthRoutes.js";
 export { createRemotePlatformHttp, REMOTE_MCP_REQUIRED_SCOPES } from "./remote-platform/http/remotePlatformHttp.js";
 export type { RemotePlatformHttpIntegration, RemotePlatformHttpOptions } from "./remote-platform/http/remotePlatformHttp.js";
+export { createRemotePlatformRuntime } from "./remote-platform/runtime/createRemotePlatformRuntime.js";
+export type { RemotePlatformRuntimeOptions } from "./remote-platform/runtime/createRemotePlatformRuntime.js";
