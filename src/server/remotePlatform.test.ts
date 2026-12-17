@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { ApprovalKeyService, OwnerSetupService } from "../remote-platform/security/ownerSetup.js";
+import { OwnerSessionService } from "../remote-platform/security/ownerSessions.js";
 import { JobRepository } from "../remote-platform/jobs/jobRepository.js";
 import { SqliteStore } from "../remote-platform/storage/sqliteStore.js";
 import { ArtifactStore } from "../remote-platform/artifacts/artifactStore.js";
