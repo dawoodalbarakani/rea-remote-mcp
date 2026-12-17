@@ -4,6 +4,7 @@ import {
   DEFAULT_MCP_TOOLS_LIST_PAGE_BUDGET,
   type McpToolsListPageBudget,
 } from "../config/mcpToolsListPageBudget.js";
+import { requireScopes } from "@modelcontextprotocol/server";
 import type {
   Implementation,
   Icon,
@@ -150,6 +151,15 @@ export class EvidenceMcpServerCore extends RequestTrackingMcpServer {
   withAdmittedAnalysis: WithAdmittedAnalysis | undefined;
   toolAdmission: ToolAdmission | undefined;
   private identity: ReturnType<typeof createCatalogIdentity> | undefined;
+  private remoteOAuthScopes: readonly string[] | undefined;
+  private remoteScopeChallenge: ScopeChallengeHandler | undefined;
+
+  enableRemoteOAuth(scopes: readonly string[]): void {
+    const normalized = [...new Set(scopes)].sort();
+    if (normalized.length === 0) throw new Error("Remote OAuth requires at least one scope");
+    this.remoteOAuthScopes = normalized;
+    this.remoteScopeChallenge = requireScopes(...normalized);
+  }
 
   registerCloseHook(
     close: () => Promise<void>,
@@ -373,6 +383,19 @@ export class EvidenceMcpServerCore extends RequestTrackingMcpServer {
       hasGuaranteedObjectOutputRoot(config.outputSchema)
         ? omitAdvertisedOutputJsonSchema(config.outputSchema)
         : config.outputSchema;
+    const securityMetadata = this.remoteOAuthScopes === undefined
+      ? config._meta
+      : {
+          ...(config._meta ?? {}),
+          securitySchemes: [
+            { type: "oauth2", scopes: [...this.remoteOAuthScopes] },
+          ],
+        };
+    const scopeChallenge = config.scopeChallenge ?? this.remoteScopeChallenge;
+    const securityFields = {
+      ...(securityMetadata === undefined ? {} : { _meta: securityMetadata }),
+      ...(scopeChallenge === undefined ? {} : { scopeChallenge }),
+    };
     const registeredConfig = advertised
       ? {
           ...config,
@@ -390,10 +413,11 @@ export class EvidenceMcpServerCore extends RequestTrackingMcpServer {
                 ),
               }),
           ...(outputSchema === undefined ? {} : { outputSchema }),
+          ...securityFields,
         }
       : outputSchema === undefined
-        ? config
-        : { ...config, outputSchema };
+        ? { ...config, ...securityFields }
+        : { ...config, outputSchema, ...securityFields };
     const scoped = async (input: never, context: never) => {
       const request = currentMcpToolRequest();
       request?.beginHandler();
