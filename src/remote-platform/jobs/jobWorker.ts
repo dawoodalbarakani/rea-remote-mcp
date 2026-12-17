@@ -58,7 +58,20 @@ export class JobWorker {
     let timedOut = false;
     let cancellationRequested = false;
     const abortForShutdown = (): void => controller.abort(shutdownSignal.reason);
+    const rejectOnAbort = (): void => {
+      // The race below enforces deadlines even when an executor ignores AbortSignal.
+    };
     shutdownSignal.addEventListener("abort", abortForShutdown, { once: true });
+    controller.signal.addEventListener("abort", rejectOnAbort, { once: true });
+
+    const aborted = new Promise<never>((_resolve, reject) => {
+      const rejectExecution = (): void =>
+        reject(controller.signal.reason instanceof Error
+          ? controller.signal.reason
+          : new Error("Job execution aborted"));
+      controller.signal.addEventListener("abort", rejectExecution, { once: true });
+      if (controller.signal.aborted) rejectExecution();
+    });
 
     const timeout = setTimeout(() => {
       timedOut = true;
@@ -76,7 +89,7 @@ export class JobWorker {
     }, this.#cancellationPollMs);
 
     try {
-      await this.executor.execute(job, { signal: controller.signal });
+      await Promise.race([this.executor.execute(job, { signal: controller.signal }), aborted]);
       if (timedOut) {
         this.jobs.finish(job.id, {
           status: "failed",
@@ -109,6 +122,7 @@ export class JobWorker {
       clearTimeout(timeout);
       clearInterval(cancellationPoll);
       shutdownSignal.removeEventListener("abort", abortForShutdown);
+      controller.signal.removeEventListener("abort", rejectOnAbort);
     }
     return true;
   }
