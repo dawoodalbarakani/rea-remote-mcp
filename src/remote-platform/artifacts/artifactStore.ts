@@ -1,7 +1,7 @@
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { constants } from "node:fs";
 import { mkdir, lstat, open, realpath, rm } from "node:fs/promises";
-import { isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import type { SqliteStore } from "../storage/sqliteStore.js";
 
 const DEFAULT_MAX_ARTIFACT_BYTES = 50 * 1024 * 1024;
@@ -10,7 +10,6 @@ const SAFE_MEDIA_TYPES = new Set([
   "application/octet-stream",
   "application/pdf",
   "text/plain",
-  "text/html",
   "image/png",
   "image/jpeg",
   "image/webp",
@@ -173,8 +172,14 @@ export class ArtifactStore {
     if (row.expires_at && Date.parse(row.expires_at) <= Date.now()) {
       throw new Error("Artifact has expired");
     }
-    const path = join(this.#directory, row.storage_key);
-    if (resolve(path).slice(0, this.#directory.length + 1) !== `${this.#directory}/`) {
+    const path = resolve(this.#directory, row.storage_key);
+    const relativePath = relative(this.#directory, path);
+    if (
+      relativePath.length === 0 ||
+      relativePath === ".." ||
+      relativePath.startsWith(`..${process.platform === "win32" ? "\\" : "/"}`) ||
+      isAbsolute(relativePath)
+    ) {
       throw new Error("Invalid artifact storage key");
     }
     const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
