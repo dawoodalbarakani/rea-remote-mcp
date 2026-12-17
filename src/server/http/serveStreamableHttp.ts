@@ -6,6 +6,7 @@ import {
   originValidationResponse,
   readRequestBody,
   WebStandardStreamableHTTPServerTransport,
+  type AuthInfo,
   type McpServer,
   type McpRequestContext,
   type Server,
@@ -66,7 +67,7 @@ export interface ServeStreamableHttpOptions {
   readonly sessionDrainTimeoutMs?: number;
   readonly maxConcurrentDispatches?: number;
   readonly routes?: readonly StreamableHttpRoute[];
-  readonly authorizeMcpRequest?: (request: Request) => Response | Promise<Response> | undefined;
+  readonly authorizeMcpRequest?: (request: Request) => AuthInfo | Response | undefined | Promise<AuthInfo | Response | undefined>;
   readonly logger?: Logger;
   readonly onerror?: (error: StreamableHttpListenError) => void;
   readonly closeInstance?: boolean;
@@ -226,10 +227,10 @@ class LiveSession {
     };
   }
 
-  handle(request: Request): Promise<Response> {
+  handle(request: Request, authInfo?: AuthInfo): Promise<Response> {
     if (this.#closed) return Promise.resolve(SESSION_NOT_FOUND());
     if (request.method === "DELETE")
-      return this.transport.handleRequest(request);
+      return this.transport.handleRequest(request, authInfo === undefined ? undefined : { authInfo });
     return Promise.resolve(
       this.instance.runRequest(undefined, async () => {
         if (this.#closed) return SESSION_NOT_FOUND();
@@ -250,7 +251,10 @@ class LiveSession {
                   ),
                   duplex: "half",
                 } as RequestInit);
-          const response = await this.transport.handleRequest(guarded);
+          const response = await this.transport.handleRequest(
+            guarded,
+            authInfo === undefined ? undefined : { authInfo },
+          );
           if (!this.#closed) return response;
           await response.body?.cancel();
           return SESSION_NOT_FOUND();
@@ -305,18 +309,18 @@ export class McpSessionSlot {
     protocol.onclose = this.#shutdownHook;
   }
 
-  async handle(request: Request): Promise<Response> {
+  async handle(request: Request, authInfo?: AuthInfo): Promise<Response> {
     try {
-      return await this.#handle(request);
+      return await this.#handle(request, authInfo);
     } catch (cause: unknown) {
       if (!(cause instanceof SessionDrainTimeoutError)) throw cause;
       return jsonError(503, -32000, cause.message);
     }
   }
 
-  async #handle(request: Request): Promise<Response> {
+  async #handle(request: Request, authInfo?: AuthInfo): Promise<Response> {
     if (this.#closed) return SHUTTING_DOWN();
-    if (request.headers.has("mcp-session-id")) return this.#presented(request);
+    if (request.headers.has("mcp-session-id")) return this.#presented(request, authInfo);
     const initialization = await classifyInitializePost(request);
     if (initialization === "batch")
       return jsonError(
@@ -325,11 +329,11 @@ export class McpSessionSlot {
         "Initialize must be a single JSON-RPC object, not a batch",
       );
     if (initialization === "initialize")
-      return this.#enqueueInitialize(request);
-    return this.#useCurrent(request);
+      return this.#enqueueInitialize(request, authInfo);
+    return this.#useCurrent(request, authInfo);
   }
 
-  #enqueueInitialize(request: Request): Promise<Response> {
+  #enqueueInitialize(request: Request, authInfo?: AuthInfo): Promise<Response> {
     const previous = this.#handover;
     let release = (): void => undefined;
     const gate = new Promise<void>((resolve) => {
@@ -340,10 +344,10 @@ export class McpSessionSlot {
       () => undefined,
     );
     this.#handover = settled.then(() => gate);
-    return settled.then(() => this.#openInitialize(request)).finally(release);
+    return settled.then(() => this.#openInitialize(request, authInfo)).finally(release);
   }
 
-  async #openInitialize(request: Request): Promise<Response> {
+  async #openInitialize(request: Request, authInfo?: AuthInfo): Promise<Response> {
     if (this.#closed) return SHUTTING_DOWN();
     if (this.#draining) await this.#live?.transport.close();
     if (this.#closed) return SHUTTING_DOWN();
@@ -353,18 +357,18 @@ export class McpSessionSlot {
       this.logger?.info("MCP HTTP session replaced by a new client");
       await closeAsOwner(open);
     }
-    return this.#useCurrent(request);
+    return this.#useCurrent(request, authInfo);
   }
 
-  async #useCurrent(request: Request): Promise<Response> {
+  async #useCurrent(request: Request, authInfo?: AuthInfo): Promise<Response> {
     if (this.#draining) await this.#live?.transport.close();
     if (this.#closed) return SHUTTING_DOWN();
     const session = await this.#current();
     if (this.#closed) return SHUTTING_DOWN();
-    return session.handle(request);
+    return session.handle(request, authInfo);
   }
 
-  async #presented(request: Request): Promise<Response> {
+  async #presented(request: Request, authInfo?: AuthInfo): Promise<Response> {
     const presented = request.headers.get("mcp-session-id");
     const matches = (
       session: LiveSession | undefined,
@@ -378,7 +382,7 @@ export class McpSessionSlot {
     if (this.#closed) return SHUTTING_DOWN();
     const current = this.#live;
     if (!matches(current)) return SESSION_NOT_FOUND();
-    return current.handle(request);
+    return current.handle(request, authInfo);
   }
 
   async prepareShutdown(): Promise<void> {
@@ -499,14 +503,14 @@ export const serveStreamableHttp = async (
     const { pathname } = new URL(request.url);
     if (pathname === MCP_HTTP_PATH) {
       const authorization = await authorizeMcpRequest?.(request);
-      if (authorization !== undefined) {
+      if (authorization instanceof Response) {
         return {
           response: authorization,
           admissionLifetime: "response",
         };
       }
       return {
-        response: await slot.handle(request),
+        response: await slot.handle(request, authorization),
         admissionLifetime: "dispatch",
       };
     }
