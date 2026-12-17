@@ -18,10 +18,7 @@ export type RemotePlatformConfigResult =
   | { readonly enabled: true; readonly config: RemotePlatformConfig }
   | { readonly enabled: true; readonly error: Error };
 
-const required = (
-  environment: NodeJS.ProcessEnv,
-  name: string,
-): string => {
+const required = (environment: NodeJS.ProcessEnv, name: string): string => {
   const value = environment[name]?.trim();
   if (!value) throw new Error(`Remote platform requires ${name}`);
   return value;
@@ -70,14 +67,19 @@ export const parseRemotePlatformConfig = (
     const host = environment.REA_REMOTE_PLATFORM_HOST?.trim() || "127.0.0.1";
     const portText = required(environment, "REA_REMOTE_PLATFORM_PORT");
     if (!/^\d{1,5}$/u.test(portText)) {
-      throw new Error("REA_REMOTE_PLATFORM_PORT must be an integer from 1 to 65535");
+      throw new Error(
+        "REA_REMOTE_PLATFORM_PORT must be an integer from 1 to 65535",
+      );
     }
     const port = Number(portText);
     if (!Number.isInteger(port) || port < 1 || port > 65535) {
-      throw new Error("REA_REMOTE_PLATFORM_PORT must be an integer from 1 to 65535");
+      throw new Error(
+        "REA_REMOTE_PLATFORM_PORT must be an integer from 1 to 65535",
+      );
     }
 
-    const allowedHostsText = environment.REA_REMOTE_PLATFORM_ALLOWED_HOSTS?.trim();
+    const allowedHostsText =
+      environment.REA_REMOTE_PLATFORM_ALLOWED_HOSTS?.trim();
     const allowedHosts = allowedHostsText
       ? mcpAllowedHostsTextSchema.safeParse(allowedHostsText)
       : undefined;
@@ -96,7 +98,9 @@ export const parseRemotePlatformConfig = (
       "REA_REMOTE_PLATFORM_RESOURCE",
     );
     if (issuer.origin !== resource.origin) {
-      throw new Error("Remote platform issuer and resource must share the same origin");
+      throw new Error(
+        "Remote platform issuer and resource must share the same origin",
+      );
     }
 
     const databasePath = required(
@@ -108,10 +112,14 @@ export const parseRemotePlatformConfig = (
       "REA_REMOTE_PLATFORM_ARTIFACT_DIRECTORY",
     );
     if (!isAbsolute(databasePath) || !isAbsolute(artifactDirectory)) {
-      throw new Error("Remote platform database and artifact paths must be absolute");
+      throw new Error(
+        "Remote platform database and artifact paths must be absolute",
+      );
     }
     if (databasePath === artifactDirectory) {
-      throw new Error("Remote platform database and artifact paths must be different");
+      throw new Error(
+        "Remote platform database and artifact paths must be different",
+      );
     }
 
     return {
