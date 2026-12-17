@@ -152,13 +152,15 @@ export class EvidenceMcpServerCore extends RequestTrackingMcpServer {
   toolAdmission: ToolAdmission | undefined;
   private identity: ReturnType<typeof createCatalogIdentity> | undefined;
   private remoteOAuthScopes: readonly string[] | undefined;
-  private remoteScopeChallenge: ScopeChallengeHandler | undefined;
+  private remoteOAuthResourceMetadataUrl: string | undefined;
 
-  enableRemoteOAuth(scopes: readonly string[]): void {
+  enableRemoteOAuth(scopes: readonly string[], resourceMetadataUrl: string): void {
     const normalized = [...new Set(scopes)].sort();
     if (normalized.length === 0) throw new Error("Remote OAuth requires at least one scope");
+    const metadataUrl = new URL(resourceMetadataUrl);
+    if (metadataUrl.protocol !== "https:") throw new Error("OAuth resource metadata URL must use HTTPS");
     this.remoteOAuthScopes = normalized;
-    this.remoteScopeChallenge = requireScopes(...normalized);
+    this.remoteOAuthResourceMetadataUrl = metadataUrl.toString();
   }
 
   registerCloseHook(
@@ -391,7 +393,7 @@ export class EvidenceMcpServerCore extends RequestTrackingMcpServer {
             { type: "oauth2", scopes: [...this.remoteOAuthScopes] },
           ],
         };
-    const scopeChallenge = config.scopeChallenge ?? this.remoteScopeChallenge;
+    const scopeChallenge = config.scopeChallenge;
     const securityFields = {
       ...(securityMetadata === undefined ? {} : { _meta: securityMetadata }),
       ...(scopeChallenge === undefined ? {} : { scopeChallenge }),
@@ -435,15 +437,38 @@ export class EvidenceMcpServerCore extends RequestTrackingMcpServer {
                   ]),
                 },
               };
+        const requestContext = config.inputSchema === undefined
+          ? normalized(input as ServerContext)
+          : normalized(context as ServerContext);
         const invoke = () =>
           config.inputSchema === undefined
-            ? (callback as ToolCallback<undefined>)(
-                normalized(input as ServerContext),
-              )
+            ? (callback as ToolCallback<undefined>)(requestContext)
             : (callback as ToolCallback<StandardSchemaWithJSON>)(
                 input,
-                normalized(context as ServerContext),
+                requestContext,
               );
+
+        if (this.remoteOAuthScopes !== undefined) {
+          const authInfo = requestContext.http?.authInfo;
+          const missingScopes = this.remoteOAuthScopes.filter(
+            (scope) => !authInfo?.scopes.includes(scope),
+          );
+          if (missingScopes.length > 0) {
+            const error = authInfo === undefined ? "invalid_token" : "insufficient_scope";
+            const description = authInfo === undefined
+              ? "Connect your REA owner account before using this tool."
+              : `The following OAuth scopes are required: ${missingScopes.join(" ")}`;
+            const quote = (value: string): string =>
+              value.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
+            const challenge = `Bearer error="${error}", error_description="${quote(description)}", scope="${quote(this.remoteOAuthScopes.join(" "))}", resource_metadata="${quote(this.remoteOAuthResourceMetadataUrl ?? "")}"`;
+            return {
+              content: [{ type: "text", text: description }],
+              isError: true,
+              _meta: { "mcp/www_authenticate": [challenge] },
+            } as Awaited<ReturnType<typeof invoke>>;
+          }
+        }
+
         let result: Awaited<ReturnType<typeof invoke>>;
         try {
           result = await (this.analysisSettings === undefined
