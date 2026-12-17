@@ -57,8 +57,13 @@ const toMetadata = (row: ArtifactRow): ArtifactMetadata => ({
 });
 
 const safeFilename = (value: string): string => {
-  const name = value.replace(/[\\/\u0000-\u001f\u007f]/gu, "_").trim().slice(0, 180);
-  return name.length > 0 && name !== "." && name !== ".." ? name : "artifact.bin";
+  const name = value
+    .replace(/[\\/\u0000-\u001f\u007f]/gu, "_")
+    .trim()
+    .slice(0, 180);
+  return name.length > 0 && name !== "." && name !== ".."
+    ? name
+    : "artifact.bin";
 };
 
 const digest = (value: Uint8Array): Buffer =>
@@ -88,13 +93,21 @@ export class ArtifactStore {
     await mkdir(directory, { recursive: true, mode: 0o700 });
     const info = await lstat(directory);
     if (!info.isDirectory() || info.isSymbolicLink()) {
-      throw new Error("Artifact directory must be a real directory, not a symlink");
+      throw new Error(
+        "Artifact directory must be a real directory, not a symlink",
+      );
     }
     const canonical = await realpath(directory);
     return new ArtifactStore(
       store,
       canonical,
-      Math.max(1, Math.min(options.maxArtifactBytes ?? DEFAULT_MAX_ARTIFACT_BYTES, DEFAULT_MAX_ARTIFACT_BYTES)),
+      Math.max(
+        1,
+        Math.min(
+          options.maxArtifactBytes ?? DEFAULT_MAX_ARTIFACT_BYTES,
+          DEFAULT_MAX_ARTIFACT_BYTES,
+        ),
+      ),
     );
   }
 
@@ -123,11 +136,16 @@ export class ArtifactStore {
     const hash = digest(bytes).toString("hex");
     const createdAt = new Date().toISOString();
     const filename = safeFilename(input.filename);
-    const owner = new OwnedFileHandle(await open(
-      path,
-      constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW,
-      0o600,
-    ));
+    const owner = new OwnedFileHandle(
+      await open(
+        path,
+        constants.O_CREAT |
+          constants.O_EXCL |
+          constants.O_WRONLY |
+          constants.O_NOFOLLOW,
+        0o600,
+      ),
+    );
     const file = owner.handle;
     try {
       await file.writeFile(bytes);
@@ -141,13 +159,29 @@ export class ArtifactStore {
 
     try {
       this.store.database
-        .prepare("INSERT INTO artifacts(id, job_id, storage_key, filename, media_type, byte_length, sha256, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-        .run(id, input.jobId, storageKey, filename, mediaType, bytes.byteLength, hash, createdAt, input.expiresAt ?? null);
+        .prepare(
+          "INSERT INTO artifacts(id, job_id, storage_key, filename, media_type, byte_length, sha256, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .run(
+          id,
+          input.jobId,
+          storageKey,
+          filename,
+          mediaType,
+          bytes.byteLength,
+          hash,
+          createdAt,
+          input.expiresAt ?? null,
+        );
       this.store.audit({
         actor: "worker",
         eventType: "artifact.created",
         subjectId: id,
-        details: { jobId: input.jobId, byteLength: bytes.byteLength, mediaType },
+        details: {
+          jobId: input.jobId,
+          byteLength: bytes.byteLength,
+          mediaType,
+        },
       });
     } catch (error) {
       await rm(path, { force: true });
@@ -166,7 +200,9 @@ export class ArtifactStore {
     };
   }
 
-  async read(id: string): Promise<{ readonly metadata: ArtifactMetadata; readonly bytes: Buffer }> {
+  async read(
+    id: string,
+  ): Promise<{ readonly metadata: ArtifactMetadata; readonly bytes: Buffer }> {
     const row = this.store.database
       .prepare("SELECT * FROM artifacts WHERE id = ?")
       .get(id) as ArtifactRow | undefined;
@@ -179,22 +215,33 @@ export class ArtifactStore {
     if (
       relativePath.length === 0 ||
       relativePath === ".." ||
-      relativePath.startsWith(`..${process.platform === "win32" ? "\\" : "/"}`) ||
+      relativePath.startsWith(
+        `..${process.platform === "win32" ? "\\" : "/"}`,
+      ) ||
       isAbsolute(relativePath)
     ) {
       throw new Error("Invalid artifact storage key");
     }
-    const owner = new OwnedFileHandle(await open(path, constants.O_RDONLY | constants.O_NOFOLLOW));
+    const owner = new OwnedFileHandle(
+      await open(path, constants.O_RDONLY | constants.O_NOFOLLOW),
+    );
     const file = owner.handle;
     try {
       const info = await file.stat();
-      if (!info.isFile() || info.size !== row.byte_length || info.size > this.#maxBytes) {
+      if (
+        !info.isFile() ||
+        info.size !== row.byte_length ||
+        info.size > this.#maxBytes
+      ) {
         throw new Error("Artifact file metadata does not match its record");
       }
       const bytes = await file.readFile();
       const expected = Buffer.from(row.sha256, "hex");
       const actual = digest(bytes);
-      if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+      if (
+        expected.length !== actual.length ||
+        !timingSafeEqual(expected, actual)
+      ) {
         throw new Error("Artifact integrity verification failed");
       }
       return { metadata: toMetadata(row), bytes };
