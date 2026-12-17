@@ -146,11 +146,16 @@ export const runEager = async (
     if (!opened.ok) exitCode = opened.exitCode;
     else if (!startup.signal.aborted) {
       if (remoteConfig.enabled) {
-        const [{ createRemotePlatformRuntime }, { startRemotePlatformHttp }] =
-          await Promise.all([
-            import("../remote-platform/runtime/createRemotePlatformRuntime.js"),
-            import("../remote-platform/runtime/startRemotePlatformHttp.js"),
-          ]);
+        const createRemotePlatformRuntime =
+          dependencies.createRemotePlatformRuntime ??
+          (
+            await import("../remote-platform/runtime/createRemotePlatformRuntime.js")
+          ).createRemotePlatformRuntime;
+        const startRemotePlatformHttp =
+          dependencies.startRemotePlatformHttp ??
+          (
+            await import("../remote-platform/runtime/startRemotePlatformHttp.js")
+          ).startRemotePlatformHttp;
         const remoteRuntime = await createRemotePlatformRuntime({
           databasePath: remoteConfig.config.databasePath,
           artifactDirectory: remoteConfig.config.artifactDirectory,
