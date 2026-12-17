@@ -288,13 +288,26 @@ describe("remote platform SQLite foundation", () => {
       resource,
       resourceMetadataUrl: "https://rea.example.com/.well-known/oauth-protected-resource/mcp",
     });
-    const missing = authenticate(new Request(resource));
-    expect(missing?.status).toBe(401);
-    expect(missing?.headers.get("www-authenticate"))
+    const anonymousList = await authenticate(new Request(resource, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    }));
+    expect(anonymousList).toBeUndefined();
+
+    const missing = await authenticate(new Request(resource));
+    expect(missing).toBeInstanceOf(Response);
+    if (!(missing instanceof Response)) throw new Error("Expected bearer challenge response");
+    expect(missing.status).toBe(401);
+    expect(missing.headers.get("www-authenticate"))
       .toContain("oauth-protected-resource/mcp");
-    expect(authenticate(new Request(resource, {
+
+    const authenticated = await authenticate(new Request(resource, {
       headers: { authorization: `Bearer ${tokens.access_token}` },
-    }))).toBeUndefined();
+    }));
+    expect(authenticated).not.toBeInstanceOf(Response);
+    expect(authenticated && !(authenticated instanceof Response) ? authenticated.clientId : undefined)
+      .toBe(client.clientId);
 
     const routes = createOAuthRoutes({
       issuer: "https://rea.example.com",
