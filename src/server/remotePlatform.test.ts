@@ -444,4 +444,25 @@ describe("remote platform SQLite foundation", () => {
       .toThrow("already consumed");
   });
 
+  it("returns the original job for an identical idempotency key and rejects key reuse", () => {
+    const jobs = new JobRepository(store);
+    const first = jobs.create({
+      operation: "inspect_artifact",
+      parameters: { fileId: "artifact-1" },
+      idempotencyKey: "request-123",
+    });
+    const replay = jobs.create({
+      operation: "inspect_artifact",
+      parameters: { fileId: "artifact-1" },
+      idempotencyKey: "request-123",
+    });
+    expect(replay.id).toBe(first.id);
+
+    expect(() => jobs.create({
+      operation: "inspect_artifact",
+      parameters: { fileId: "artifact-2" },
+      idempotencyKey: "request-123",
+    })).toThrow("different job request");
+  });
+
 });
