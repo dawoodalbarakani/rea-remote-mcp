@@ -157,19 +157,31 @@ export class ApprovalKeyService {
     if (!/^[a-f0-9]{64}$/u.test(actionDigest)) {
       throw new Error("Action digest must be a SHA-256 hex string");
     }
-    if (!(await this.verify(key))) {
+    const snapshot = this.store.database
+      .prepare("SELECT argon2id_hash FROM approval_key WHERE id = 'active'")
+      .get() as { argon2id_hash: string } | undefined;
+    if (!snapshot || !(await this.verify(key))) {
       throw new Error("Approval Access Key is invalid or locked");
     }
+
     const grantToken = randomBytes(32).toString("base64url");
     const grantHash = createHash("sha256").update(grantToken, "utf8").digest("hex");
     const now = new Date();
     const expiresAt = new Date(now.getTime() + 5 * 60 * 1000).toISOString();
-    this.store.database
-      .prepare("INSERT INTO approval_grants(grant_hash, action_digest, created_at, expires_at) VALUES (?, ?, ?, ?)")
-      .run(grantHash, actionDigest, now.toISOString(), expiresAt);
-    this.store.audit({
-      actor: "owner",
-      eventType: "approval_grant.created",
+    this.store.transaction(() => {
+      const current = this.store.database
+        .prepare("SELECT argon2id_hash FROM approval_key WHERE id = 'active'")
+        .get() as { argon2id_hash: string } | undefined;
+      if (!current || current.argon2id_hash !== snapshot.argon2id_hash) {
+        throw new Error("Approval Access Key changed while authorizing the action");
+      }
+      this.store.database
+        .prepare("INSERT INTO approval_grants(grant_hash, action_digest, created_at, expires_at) VALUES (?, ?, ?, ?)")
+        .run(grantHash, actionDigest, now.toISOString(), expiresAt);
+      this.store.audit({
+        actor: "owner",
+        eventType: "approval_grant.created",
+      });
     });
     return { grantToken, expiresAt };
   }
