@@ -57,7 +57,7 @@ const issueLiveTokens = async (input: {
   const authorizeUrl = new URL("/oauth/authorize", base);
   for (const [key, value] of Object.entries({
     client_id: String(client.client_id),
-    redirect_uri: "https://chatgpt.com/connector/oauth/callback",
+    redirect_uri: "https://chatgpt.com/connector_platform_oauth_redirect",
     response_type: "code",
     scope: requestedScope,
     state,
@@ -66,6 +66,20 @@ const issueLiveTokens = async (input: {
     resource: `${issuer}/mcp`,
   }))
     authorizeUrl.searchParams.set(key, value);
+
+  const invalidAuthorizeUrl = new URL(authorizeUrl);
+  invalidAuthorizeUrl.searchParams.set("code_challenge_method", "plain");
+  const invalidAuthorization = await fetch(invalidAuthorizeUrl, {
+    headers: { cookie: "rea_owner_session=" + ownerSession.token },
+    redirect: "manual",
+  });
+  expect(invalidAuthorization.status).toBe(302);
+  const invalidCallback = new URL(
+    invalidAuthorization.headers.get("location")!,
+  );
+  expect(invalidCallback.searchParams.get("error")).toBe("invalid_request");
+  expect(invalidCallback.searchParams.get("state")).toBe(state);
+  expect(invalidCallback.searchParams.get("iss")).toBe(issuer);
 
   const consent = await fetch(authorizeUrl, {
     headers: { cookie: `rea_owner_session=${ownerSession.token}` },
@@ -80,7 +94,7 @@ const issueLiveTokens = async (input: {
 
   const approval = new URLSearchParams({
     client_id: String(client.client_id),
-    redirect_uri: "https://chatgpt.com/connector/oauth/callback",
+    redirect_uri: "https://chatgpt.com/connector_platform_oauth_redirect",
     response_type: "code",
     scope: requestedScope,
     state,
@@ -103,11 +117,30 @@ const issueLiveTokens = async (input: {
   expect(approved.status).toBe(302);
   const callback = new URL(approved.headers.get("location")!);
   expect(callback.origin + callback.pathname).toBe(
-    "https://chatgpt.com/connector/oauth/callback",
+    "https://chatgpt.com/connector_platform_oauth_redirect",
   );
   expect(callback.searchParams.get("state")).toBe(state);
+  expect(callback.searchParams.get("iss")).toBe(issuer);
   const code = callback.searchParams.get("code");
   expect(code).toBeTruthy();
+
+  const denial = new URLSearchParams(approval);
+  denial.set("decision", "deny");
+  const denied = await fetch(base + "/oauth/authorize", {
+    method: "POST",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      cookie: "rea_owner_session=" + ownerSession.token + "; " + csrfCookie,
+      origin: issuer,
+    },
+    body: denial,
+    redirect: "manual",
+  });
+  expect(denied.status).toBe(302);
+  const deniedCallback = new URL(denied.headers.get("location")!);
+  expect(deniedCallback.searchParams.get("error")).toBe("access_denied");
+  expect(deniedCallback.searchParams.get("state")).toBe(state);
+  expect(deniedCallback.searchParams.get("iss")).toBe(issuer);
 
   const tokenResponse = await fetch(`${base}/oauth/token`, {
     method: "POST",
@@ -116,7 +149,7 @@ const issueLiveTokens = async (input: {
       grant_type: "authorization_code",
       client_id: String(client.client_id),
       code: code!,
-      redirect_uri: "https://chatgpt.com/connector/oauth/callback",
+      redirect_uri: "https://chatgpt.com/connector_platform_oauth_redirect",
       code_verifier: verifier,
       resource: `${issuer}/mcp`,
     }),
@@ -251,7 +284,7 @@ const verifyTokenLifecycle = async (input: {
       grant_type: "authorization_code",
       client_id: String(client.client_id),
       code: tokens.authorizationCode,
-      redirect_uri: "https://chatgpt.com/connector/oauth/callback",
+      redirect_uri: "https://chatgpt.com/connector_platform_oauth_redirect",
       code_verifier: tokens.codeVerifier,
       resource: `${issuer}/mcp`,
     }),
@@ -397,6 +430,7 @@ it("serves live OAuth and authenticated MCP protocol operations over HTTP", asyn
     expect(metadata.issuer).toBe(issuer);
     expect(metadata.registration_endpoint).toBe(`${issuer}/oauth/register`);
     expect(metadata.code_challenge_methods_supported).toEqual(["S256"]);
+    expect(metadata.authorization_response_iss_parameter_supported).toBe(true);
 
     const protectedResource = await fetch(
       `${base}/.well-known/oauth-protected-resource/mcp`,
@@ -414,7 +448,9 @@ it("serves live OAuth and authenticated MCP protocol operations over HTTP", asyn
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         client_name: "ChatGPT live smoke test",
-        redirect_uris: ["https://chatgpt.com/connector/oauth/callback"],
+        redirect_uris: [
+          "https://chatgpt.com/connector_platform_oauth_redirect",
+        ],
         grant_types: ["authorization_code", "refresh_token"],
         response_types: ["code"],
         token_endpoint_auth_method: "none",
@@ -424,7 +460,7 @@ it("serves live OAuth and authenticated MCP protocol operations over HTTP", asyn
     const client = (await registration.json()) as Record<string, unknown>;
     expect(client.client_id).toEqual(expect.any(String));
     expect(client.redirect_uris).toEqual([
-      "https://chatgpt.com/connector/oauth/callback",
+      "https://chatgpt.com/connector_platform_oauth_redirect",
     ]);
 
     const tokens = await issueLiveTokens({ runtime, base, issuer, client });
