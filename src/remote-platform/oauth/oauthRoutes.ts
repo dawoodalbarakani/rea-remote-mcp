@@ -2,7 +2,6 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { StreamableHttpRoute } from "../../server/http/serveStreamableHttp.js";
 import { OAuthAuthorizationServer, OAuthError } from "./oauthAuthorizationServer.js";
 
-const OWNER_SESSION_COOKIE = "rea_owner_session";
 const OAUTH_CSRF_COOKIE = "rea_oauth_csrf";
 const utf8Equal = (left: string, right: string): boolean => {
   const a = Buffer.from(left, "utf8");
@@ -83,6 +82,8 @@ export interface OAuthRouteOptions {
   readonly loginPath?: string;
 }
 
+const registrationTimes: number[] = [];
+
 export const createOAuthRoutes = (options: OAuthRouteOptions): readonly StreamableHttpRoute[] => {
   const issuer = new URL(options.issuer).origin;
   const resource = new URL(options.resource).toString().replace(/\/$/u, "");
@@ -123,13 +124,21 @@ export const createOAuthRoutes = (options: OAuthRouteOptions): readonly Streamab
       path: "/oauth/register",
       handle: async (request) => {
         try {
+          const now = Date.now();
+          while (registrationTimes.length > 0 && (registrationTimes[0] ?? now) <= now - 60_000) registrationTimes.shift();
+          if (registrationTimes.length >= 20) {
+            return json({ error: "rate_limited", error_description: "Client registration rate limit exceeded" }, 429, { "retry-after": "60" });
+          }
+          registrationTimes.push(now);
           const contentType = request.headers.get("content-type")?.split(";")[0]?.trim();
           if (contentType !== "application/json") {
             throw new OAuthError("invalid_client_metadata", "Expected application/json");
           }
           const length = Number(request.headers.get("content-length") ?? "0");
           if (length > 16 * 1024) throw new OAuthError("invalid_client_metadata", "Metadata is too large");
-          const body = await request.json() as {
+          const rawBody = await request.text();
+          if (Buffer.byteLength(rawBody, "utf8") > 16 * 1024) throw new OAuthError("invalid_client_metadata", "Metadata is too large");
+          const body = JSON.parse(rawBody) as {
             client_name?: unknown;
             redirect_uris?: unknown;
             grant_types?: unknown;
@@ -233,7 +242,7 @@ export const createOAuthRoutes = (options: OAuthRouteOptions): readonly Streamab
           }
           const clientId = required(form, "client_id");
           const redirectUri = required(form, "redirect_uri");
-          const state = required(form, "state");
+          const state = form.get("state") ?? "";
           const client = options.service.getClient(clientId);
           if (!client.redirectUris.includes(redirectUri)) {
             throw new OAuthError("invalid_request", "Redirect URI does not exactly match registration");
@@ -241,7 +250,7 @@ export const createOAuthRoutes = (options: OAuthRouteOptions): readonly Streamab
           const callback = new URL(redirectUri);
           if (form.get("decision") !== "approve") {
             callback.searchParams.set("error", "access_denied");
-            callback.searchParams.set("state", state);
+            if (state) callback.searchParams.set("state", state);
             return Response.redirect(callback, 302);
           }
           const code = options.service.createAuthorizationCode({
@@ -253,7 +262,7 @@ export const createOAuthRoutes = (options: OAuthRouteOptions): readonly Streamab
             resource: required(form, "resource"),
           });
           callback.searchParams.set("code", code.code);
-          callback.searchParams.set("state", state);
+          if (state) callback.searchParams.set("state", state);
           return Response.redirect(callback, 302);
         } catch (error) {
           return oauthError(error);
