@@ -1,0 +1,26 @@
+/**
+ * Additive remote-platform primitives.
+ *
+ * These exports are intentionally not wired into the existing CLI or HTTP
+ * listener yet. The next integration step composes them into the authenticated
+ * control plane without changing REA's local MCP behavior.
+ */
+export {
+  REMOTE_PLATFORM_MIGRATIONS,
+  REMOTE_PLATFORM_SCHEMA_VERSION,
+} from "./remote-platform/storage/schema.js";
+export { SqliteStore } from "./remote-platform/storage/sqliteStore.js";
+export type { SqliteStoreOptions } from "./remote-platform/storage/sqliteStore.js";
+export {
+  ApprovalKeyService,
+  Argon2idPasswordHasher,
+  OwnerSetupService,
+  generateApprovalAccessKey,
+} from "./remote-platform/security/ownerSetup.js";
+export type {
+  ApprovalHasher,
+  Argon2idPort,
+  PasswordHasher,
+} from "./remote-platform/security/ownerSetup.js";
+export { JobRepository } from "./remote-platform/jobs/jobRepository.js";
+export type { RemoteJob, RemoteJobStatus } from "./remote-platform/jobs/jobRepository.js";
