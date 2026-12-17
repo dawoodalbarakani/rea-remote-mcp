@@ -1,0 +1,107 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { ApprovalKeyService, OwnerSetupService } from "../remote-platform/security/ownerSetup.js";
+import { JobRepository } from "../remote-platform/jobs/jobRepository.js";
+import { SqliteStore } from "../remote-platform/storage/sqliteStore.js";
+
+class TestHasher {
+  async hash(value: string): Promise<string> {
+    return `test-hash:${value}`;
+  }
+
+  async verify(value: string, encodedHash: string): Promise<boolean> {
+    return encodedHash === `test-hash:${value}`;
+  }
+}
+
+describe("remote platform SQLite foundation", () => {
+  let directory: string;
+  let store: SqliteStore;
+
+  beforeEach(async () => {
+    directory = await mkdtemp(join(tmpdir(), "rea-remote-platform-"));
+    store = await SqliteStore.open({ filename: join(directory, "state.sqlite") });
+  });
+
+  afterEach(async () => {
+    store.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  it("applies schema migrations and creates exactly one owner", async () => {
+    const hasher = new TestHasher();
+    const owners = new OwnerSetupService(store, hasher);
+    expect(owners.isConfigured()).toBe(false);
+
+    await owners.createOwner({
+      username: "owner",
+      password: "a-long-test-password-123",
+    });
+    expect(owners.isConfigured()).toBe(true);
+    expect(await owners.verifyCredentials("owner", "a-long-test-password-123")).toBe(true);
+    expect(await owners.verifyCredentials("someone-else", "a-long-test-password-123")).toBe(false);
+
+    await expect(
+      owners.createOwner({
+        username: "another",
+        password: "another-long-test-password",
+      }),
+    ).rejects.toThrow("already been completed");
+
+    const migrations = store.database
+      .prepare("SELECT version FROM schema_migrations ORDER BY version")
+      .all() as { version: number }[];
+    expect(migrations.map(({ version }) => version)).toEqual([1]);
+  });
+
+  it("locks approval-key verification after five failed attempts", async () => {
+    const approval = new ApprovalKeyService(store, new TestHasher(), 5, 60_000);
+    await approval.setInitialKey("123456789");
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      expect(await approval.verify("000000000")).toBe(false);
+    }
+    expect(await approval.verify("123456789")).toBe(false);
+
+    const row = store.database
+      .prepare("SELECT failed_attempts, locked_until FROM approval_key WHERE id = 'active'")
+      .get() as { failed_attempts: number; locked_until: string | null };
+    expect(row.failed_attempts).toBe(5);
+    expect(row.locked_until).not.toBeNull();
+  });
+
+  it("claims jobs atomically and cancels queued jobs before execution", () => {
+    const jobs = new JobRepository(store);
+    const cancelled = jobs.create({
+      operation: "inspect_artifact",
+      parameters: { path: "artifact.bin" },
+    });
+    jobs.requestCancellation(cancelled.id);
+    expect(jobs.get(cancelled.id).status).toBe("cancelled");
+
+    const queued = jobs.create({
+      operation: "inspect_artifact",
+      parameters: { path: "another.bin" },
+    });
+    expect(jobs.claimNext()?.id).toBe(queued.id);
+    expect(jobs.get(queued.id).status).toBe("running");
+    jobs.finish(queued.id, { status: "succeeded" });
+    expect(jobs.get(queued.id).status).toBe("succeeded");
+  });
+
+  it("enforces operation identifiers and bounded job input", () => {
+    const jobs = new JobRepository(store);
+    expect(() =>
+      jobs.create({ operation: "../shell", parameters: {} }),
+    ).toThrow("Invalid operation identifier");
+    expect(() =>
+      jobs.create({
+        operation: "inspect_artifact",
+        parameters: { payload: "x".repeat(300 * 1024) },
+      }),
+    ).toThrow("256 KiB");
+  });
+});
