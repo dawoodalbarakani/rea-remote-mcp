@@ -51,7 +51,12 @@ export const parseRemotePlatformConfig = (
   environment: NodeJS.ProcessEnv,
 ): RemotePlatformConfigResult => {
   const enabled = environment.REA_REMOTE_PLATFORM_ENABLED?.trim().toLowerCase();
-  if (enabled === undefined || enabled === "" || enabled === "false" || enabled === "0") {
+  if (
+    enabled === undefined ||
+    enabled === "" ||
+    enabled === "false" ||
+    enabled === "0"
+  ) {
     return { enabled: false };
   }
   if (enabled !== "true" && enabled !== "1") {
@@ -77,7 +82,9 @@ export const parseRemotePlatformConfig = (
       ? mcpAllowedHostsTextSchema.safeParse(allowedHostsText)
       : undefined;
     if (allowedHosts !== undefined && !allowedHosts.success) {
-      throw new Error("REA_REMOTE_PLATFORM_ALLOWED_HOSTS must be comma-separated host names or IP addresses without ports or URL components");
+      throw new Error(
+        "REA_REMOTE_PLATFORM_ALLOWED_HOSTS must be comma-separated host names or IP addresses without ports or URL components",
+      );
     }
 
     const issuer = parseUrl(
@@ -92,8 +99,14 @@ export const parseRemotePlatformConfig = (
       throw new Error("Remote platform issuer and resource must share the same origin");
     }
 
-    const databasePath = required(environment, "REA_REMOTE_PLATFORM_DATABASE_PATH");
-    const artifactDirectory = required(environment, "REA_REMOTE_PLATFORM_ARTIFACT_DIRECTORY");
+    const databasePath = required(
+      environment,
+      "REA_REMOTE_PLATFORM_DATABASE_PATH",
+    );
+    const artifactDirectory = required(
+      environment,
+      "REA_REMOTE_PLATFORM_ARTIFACT_DIRECTORY",
+    );
     if (!isAbsolute(databasePath) || !isAbsolute(artifactDirectory)) {
       throw new Error("Remote platform database and artifact paths must be absolute");
     }
@@ -117,7 +130,10 @@ export const parseRemotePlatformConfig = (
   } catch (cause) {
     return {
       enabled: true,
-      error: cause instanceof Error ? cause : new Error("Invalid remote platform configuration"),
+      error:
+        cause instanceof Error
+          ? cause
+          : new Error("Invalid remote platform configuration"),
     };
   }
 };
