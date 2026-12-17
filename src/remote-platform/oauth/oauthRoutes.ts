@@ -3,8 +3,9 @@ import type { StreamableHttpRoute } from "../../server/http/serveStreamableHttp.
 import { requireBearerAuth, OAuthError as McpOAuthError, OAuthErrorCode } from "@modelcontextprotocol/server";
 import type { McpRequestContext } from "@modelcontextprotocol/server";
 
-type McpAuthInfo = NonNullable<McpRequestContext["authInfo"]>;
 import { OAuthAuthorizationServer, OAuthError } from "./oauthAuthorizationServer.js";
+
+type McpAuthInfo = NonNullable<McpRequestContext["authInfo"]>;
 
 const OAUTH_CSRF_COOKIE = "rea_oauth_csrf";
 const utf8Equal = (left: string, right: string): boolean => {
