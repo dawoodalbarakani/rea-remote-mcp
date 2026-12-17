@@ -254,7 +254,7 @@ describe("remote platform SQLite foundation", () => {
     })).toThrow("PKCE S256");
   });
 
-  it("protects MCP requests with bearer tokens and advertises OAuth metadata", () => {
+  it("protects MCP requests with bearer tokens and advertises OAuth metadata", async () => {
     const oauth = new OAuthAuthorizationServer(store, "https://rea.example.com");
     const client = oauth.registerClient({
       clientName: "ChatGPT",
@@ -300,12 +300,12 @@ describe("remote platform SQLite foundation", () => {
     const metadataRoute = routes.find((route) =>
       route.path === "/.well-known/oauth-authorization-server" && route.method === "GET");
     expect(metadataRoute).toBeDefined();
-    return metadataRoute!.handle(new Request("https://rea.example.com/.well-known/oauth-authorization-server"))
-      .then(async (response) => {
-        expect(response.status).toBe(200);
-        const metadata = await response.json() as { code_challenge_methods_supported: string[] };
-        expect(metadata.code_challenge_methods_supported).toEqual(["S256"]);
-      });
+    const response = await metadataRoute!.handle(
+      new Request("https://rea.example.com/.well-known/oauth-authorization-server"),
+    );
+    expect(response.status).toBe(200);
+    const metadata = await response.json() as { code_challenge_methods_supported: string[] };
+    expect(metadata.code_challenge_methods_supported).toEqual(["S256"]);
   });
 
 });
