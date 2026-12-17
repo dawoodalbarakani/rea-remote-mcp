@@ -217,6 +217,7 @@ describe("remote platform SQLite foundation", () => {
       code: authorization.code,
       redirectUri: client.redirectUris[0]!,
       codeVerifier: verifier,
+      resource,
     })).toThrowError(OAuthError);
 
     const rotated = oauth.refresh({
