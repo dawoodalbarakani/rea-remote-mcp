@@ -10,7 +10,7 @@ const ACCESS_TOKEN_TTL_MS = 10 * 60 * 1000;
 const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const AUTHORIZATION_CODE_TTL_MS = 5 * 60 * 1000;
 const CLIENT_NAME_MAX = 100;
-const ALLOWED_SCOPES = new Set(["rea:read", "rea:execute"]);
+const ALLOWED_SCOPES = new Set(["rea:read", "rea:execute", "offline_access"]);
 
 const sha256 = (value: string): string =>
   createHash("sha256").update(value, "utf8").digest("hex");
@@ -38,8 +38,9 @@ const validRedirectUri = (value: string): boolean => {
 };
 
 const parseScopes = (value: string): string[] => {
-  const scopes = [...new Set(value.trim().split(/\s+/u).filter(Boolean))];
-  if (scopes.length === 0 || scopes.some((scope) => !ALLOWED_SCOPES.has(scope))) {
+  const requested = value.trim().split(/\s+/u).filter(Boolean);
+  const scopes = [...new Set(requested.length === 0 ? ["rea:read"] : requested)];
+  if (scopes.some((scope) => !ALLOWED_SCOPES.has(scope))) {
     throw new OAuthError("invalid_scope", "Requested scope is not supported");
   }
   return scopes.sort();
