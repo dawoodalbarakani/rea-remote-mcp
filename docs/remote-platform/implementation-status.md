@@ -19,8 +19,8 @@ Branch: `feature/remote-mcp-platform`
 ## Not implemented yet
 
 - Production Argon2id package adapter and dependency lockfile update.
-- Owner login HTTP routes, CSRF protection, cookie policy, login throttling, and dashboard.
-- OAuth authorization server endpoints, PKCE exchange, token rotation/revocation, discovery metadata, and ChatGPT connector compatibility test.
+- Owner login HTTP routes, secure cookie issuance, login throttling, and dashboard.
+- Per-tool MCP securitySchemes and tool-level OAuth challenge metadata, plus a real ChatGPT connector compatibility test.
 - Authenticated Streamable HTTP gateway and REA runtime process supervision.
 - Hybrid remote worker enrollment, signed task leases, and node revocation.
 - Artifact cleanup/retention worker and upload ingress.
@@ -33,3 +33,21 @@ The test cases have been authored but have **not yet been executed**. No GitHub 
 ## Safety
 
 No Coolify server, deployment, production environment, or upstream `morluto/rea` repository has been changed. No API tokens or approval keys have been read or stored as part of this work.
+
+## OAuth and remote MCP increment (current branch)
+
+- Authorization Server Metadata at `/.well-known/oauth-authorization-server`.
+- Protected Resource Metadata at `/.well-known/oauth-protected-resource` and the path-specific `/.well-known/oauth-protected-resource/mcp`.
+- Dynamic Client Registration for public clients using `token_endpoint_auth_method=none`; registration is bounded and accepts exact HTTPS callback URIs (localhost HTTP only for local development).
+- Authorization Code + PKCE S256 with exact redirect URI matching, short-lived one-time codes, and owner approval screen.
+- Token and refresh exchanges require the same `resource` indicator used during authorization; access tokens are bound to that resource.
+- Ten-minute access tokens, rotating refresh tokens, family revocation on refresh-token reuse, and token revocation.
+- Optional bearer-token admission hook on the existing Streamable HTTP `/mcp` endpoint. Local REA transport behavior remains unchanged unless the hook is configured.
+- OAuth-focused source tests cover PKCE, replay, refresh rotation/reuse, audience binding, metadata, and bearer admission.
+
+## ChatGPT compatibility notes
+
+- The current implementation advertises DCR and public-client token exchange; it does not advertise CIMD or issuer-bound authorization responses.
+- ChatGPT should therefore register a client and provide its exact callback URI in DCR metadata. The server does not hard-code a callback URI; use the exact redirect URI shown in the ChatGPT MCP connection setup UI.
+- A successful MCP connection still requires composition to wire the bearer guard into `serveStreamableHttp`, issue owner session cookies, and add MCP tool-level `securitySchemes` / OAuth challenge metadata. Those integration items are not yet complete.
+- Do not expose this branch publicly until those remaining items and end-to-end connector tests pass.
