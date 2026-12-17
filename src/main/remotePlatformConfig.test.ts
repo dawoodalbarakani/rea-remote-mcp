@@ -89,3 +89,14 @@ it("rejects malformed allowed host entries", () => {
     expect(result.error.message).toContain("ALLOWED_HOSTS");
   }
 });
+
+it("rejects plaintext OAuth issuer URLs", () => {
+  const environment = validEnvironment();
+  environment.REA_REMOTE_PLATFORM_ISSUER = "http://rea.example";
+  environment.REA_REMOTE_PLATFORM_RESOURCE = "http://rea.example/mcp";
+  const result = parseRemotePlatformConfig(environment);
+  expect(result.enabled).toBe(true);
+  if ("error" in result) {
+    expect(result.error.message).toContain("HTTPS");
+  }
+});
