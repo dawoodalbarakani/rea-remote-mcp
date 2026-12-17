@@ -1,3 +1,4 @@
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { StreamableHttpRoute } from "../../server/http/serveStreamableHttp.js";
 import type { OwnerSessionService } from "./ownerSessions.js";
 import type { OwnerSetupService } from "./ownerSetup.js";
@@ -76,7 +77,7 @@ const page = (title: string, body: string, error = ""): Response => new Response
 const cookieOptions = (secure: boolean): string => secure ? "; Secure" : "";
 
 const issueCsrf = (secure: boolean): { token: string; cookie: string } => {
-  const token = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
+  const token = randomBytes(32).toString("base64url");
   return {
     token,
     cookie: `${CSRF_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=600${cookieOptions(secure)}`,
@@ -86,7 +87,10 @@ const issueCsrf = (secure: boolean): { token: string; cookie: string } => {
 const checkCsrf = (request: Request, form: URLSearchParams): boolean => {
   const cookie = cookieValue(request, CSRF_COOKIE);
   const value = form.get("csrf");
-  return Boolean(cookie && value && cookie === value);
+  if (!cookie || !value) return false;
+  const left = Buffer.from(cookie, "utf8");
+  const right = Buffer.from(value, "utf8");
+  return left.length === right.length && timingSafeEqual(left, right);
 };
 
 const formField = (form: URLSearchParams, name: string): string => form.get(name) ?? "";
@@ -197,7 +201,10 @@ export const createOwnerAuthRoutes = (
           if (!checkCsrf(request, form)) throw new Error("CSRF validation failed");
           if (!options.setup.isConfigured()) return Response.redirect(new URL("/setup", issuer), 303);
           if (Date.now() < loginLockedUntil) {
-            return page("تسجيل الدخول إلى REA", "", "تم إيقاف محاولات الدخول مؤقتاً. حاول لاحقاً.");
+            const csrf = issueCsrf(secure);
+            const response = page("تسجيل الدخول إلى REA", `<form method="post" action="/login"><input type="hidden" name="csrf" value="${csrf.token}"><label>اسم المستخدم</label><input name="username" required><label>كلمة المرور</label><input type="password" name="password" required><button type="submit">إعادة المحاولة</button></form>`, "تم إيقاف محاولات الدخول مؤقتاً. حاول لاحقاً.");
+            response.headers.append("set-cookie", csrf.cookie);
+            return response;
           }
           const username = formField(form, "username");
           const password = formField(form, "password");
@@ -207,7 +214,10 @@ export const createOwnerAuthRoutes = (
               loginLockedUntil = Date.now() + LOGIN_LOCKOUT_MS;
               loginFailures = 0;
             }
-            return page("تسجيل الدخول إلى REA", "", "اسم المستخدم أو كلمة المرور غير صحيحة.");
+            const csrf = issueCsrf(secure);
+            const response = page("تسجيل الدخول إلى REA", `<form method="post" action="/login"><input type="hidden" name="csrf" value="${csrf.token}"><label>اسم المستخدم</label><input name="username" required><label>كلمة المرور</label><input type="password" name="password" required><button type="submit">إعادة المحاولة</button></form>`, "اسم المستخدم أو كلمة المرور غير صحيحة.");
+            response.headers.append("set-cookie", csrf.cookie);
+            return response;
           }
           loginFailures = 0;
           loginLockedUntil = 0;
