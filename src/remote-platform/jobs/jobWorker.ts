@@ -58,14 +58,11 @@ export class JobWorker {
     let timedOut = false;
     let cancellationRequested = false;
     const abortForShutdown = (): void => controller.abort(shutdownSignal.reason);
-    const rejectOnAbort = (): void => {
-      // The race below enforces deadlines even when an executor ignores AbortSignal.
-    };
+    let rejectExecution: (() => void) | undefined;
     shutdownSignal.addEventListener("abort", abortForShutdown, { once: true });
-    controller.signal.addEventListener("abort", rejectOnAbort, { once: true });
 
     const aborted = new Promise<never>((_resolve, reject) => {
-      const rejectExecution = (): void =>
+      rejectExecution = () =>
         reject(controller.signal.reason instanceof Error
           ? controller.signal.reason
           : new Error("Job execution aborted"));
@@ -122,7 +119,7 @@ export class JobWorker {
       clearTimeout(timeout);
       clearInterval(cancellationPoll);
       shutdownSignal.removeEventListener("abort", abortForShutdown);
-      controller.signal.removeEventListener("abort", rejectOnAbort);
+      if (rejectExecution) controller.signal.removeEventListener("abort", rejectExecution);
     }
     return true;
   }
