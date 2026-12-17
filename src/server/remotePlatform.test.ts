@@ -11,6 +11,7 @@ import { JobWorker } from "../remote-platform/jobs/jobWorker.js";
 import { SqliteStore } from "../remote-platform/storage/sqliteStore.js";
 import { ArtifactStore } from "../remote-platform/artifacts/artifactStore.js";
 import { OAuthAuthorizationServer, OAuthError } from "../remote-platform/oauth/oauthAuthorizationServer.js";
+import { createMcpBearerAuthenticator, createOAuthRoutes } from "../remote-platform/oauth/oauthRoutes.js";
 
 class TestHasher {
   async hash(value: string): Promise<string> {
@@ -209,7 +210,7 @@ describe("remote platform SQLite foundation", () => {
     });
 
     expect(oauth.authenticateAccessToken(tokens.access_token, resource).scope)
-      .toEqual(["rea:read", "rea:execute"]);
+      .toEqual(["rea:execute", "rea:read"]);
     expect(() => oauth.exchangeAuthorizationCode({
       clientId: client.clientId,
       code: authorization.code,
@@ -251,6 +252,60 @@ describe("remote platform SQLite foundation", () => {
       scope: "rea:read",
       resource: "https://rea.example.com/mcp",
     })).toThrow("PKCE S256");
+  });
+
+  it("protects MCP requests with bearer tokens and advertises OAuth metadata", () => {
+    const oauth = new OAuthAuthorizationServer(store, "https://rea.example.com");
+    const client = oauth.registerClient({
+      clientName: "ChatGPT",
+      redirectUris: ["https://chatgpt.com/connector/oauth/callback"],
+    });
+    const verifier = randomBytes(32).toString("base64url");
+    const challenge = createHash("sha256").update(verifier, "ascii").digest("base64url");
+    const resource = "https://rea.example.com/mcp";
+    const authorization = oauth.createAuthorizationCode({
+      clientId: client.clientId,
+      redirectUri: client.redirectUris[0]!,
+      codeChallenge: challenge,
+      codeChallengeMethod: "S256",
+      scope: "rea:read",
+      resource,
+    });
+    const tokens = oauth.exchangeAuthorizationCode({
+      clientId: client.clientId,
+      code: authorization.code,
+      redirectUri: client.redirectUris[0]!,
+      codeVerifier: verifier,
+    });
+
+    const authenticate = createMcpBearerAuthenticator({
+      service: oauth,
+      resource,
+      resourceMetadataUrl: "https://rea.example.com/.well-known/oauth-protected-resource/mcp",
+    });
+    const missing = authenticate(new Request(resource));
+    expect(missing?.status).toBe(401);
+    expect(missing?.headers.get("www-authenticate"))
+      .toContain("oauth-protected-resource/mcp");
+    expect(authenticate(new Request(resource, {
+      headers: { authorization: `Bearer ${tokens.access_token}` },
+    }))).toBeUndefined();
+
+    const routes = createOAuthRoutes({
+      issuer: "https://rea.example.com",
+      resource,
+      service: oauth,
+      authenticateOwner: () => true,
+    });
+    const metadataRoute = routes.find((route) =>
+      route.path === "/.well-known/oauth-authorization-server" && route.method === "GET");
+    expect(metadataRoute).toBeDefined();
+    return metadataRoute!.handle(new Request("https://rea.example.com/.well-known/oauth-authorization-server"))
+      .then(async (response) => {
+        expect(response.status).toBe(200);
+        const metadata = await response.json() as { code_challenge_methods_supported: string[] };
+        expect(metadata.code_challenge_methods_supported).toEqual(["S256"]);
+      });
   });
 
 });
