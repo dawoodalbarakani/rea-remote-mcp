@@ -4,7 +4,6 @@ import {
   DEFAULT_MCP_TOOLS_LIST_PAGE_BUDGET,
   type McpToolsListPageBudget,
 } from "../config/mcpToolsListPageBudget.js";
-import { requireScopes } from "@modelcontextprotocol/server";
 import type {
   Implementation,
   Icon,
