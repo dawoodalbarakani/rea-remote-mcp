@@ -207,6 +207,7 @@ describe("remote platform SQLite foundation", () => {
       code: authorization.code,
       redirectUri: client.redirectUris[0]!,
       codeVerifier: verifier,
+      resource,
     });
 
     expect(oauth.authenticateAccessToken(tokens.access_token, resource).scope)
@@ -221,6 +222,7 @@ describe("remote platform SQLite foundation", () => {
     const rotated = oauth.refresh({
       clientId: client.clientId,
       refreshToken: tokens.refresh_token,
+      resource,
     });
     expect(oauth.authenticateAccessToken(rotated.access_token, resource).clientId)
       .toBe(client.clientId);
@@ -228,6 +230,7 @@ describe("remote platform SQLite foundation", () => {
     expect(() => oauth.refresh({
       clientId: client.clientId,
       refreshToken: tokens.refresh_token,
+      resource,
     })).toThrow("reuse detected");
     expect(() => oauth.authenticateAccessToken(rotated.access_token, resource))
       .toThrow("invalid or expired");
@@ -276,6 +279,7 @@ describe("remote platform SQLite foundation", () => {
       code: authorization.code,
       redirectUri: client.redirectUris[0]!,
       codeVerifier: verifier,
+      resource,
     });
 
     const authenticate = createMcpBearerAuthenticator({
