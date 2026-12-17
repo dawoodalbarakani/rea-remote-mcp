@@ -34,7 +34,6 @@ const oauthError = (error: unknown): Response => {
     return json(
       { error: error.code, error_description: error.message },
       error.status,
-      error.status === 401 ? { "www-authenticate": 'Bearer error="invalid_token"' } : {},
     );
   }
   return json({ error: "server_error", error_description: "OAuth request failed" }, 500);
