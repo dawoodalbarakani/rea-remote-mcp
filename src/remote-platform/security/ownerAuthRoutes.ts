@@ -134,9 +134,15 @@ export const createOwnerAuthRoutes = (
   const clearSessionCookie = `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${cookieFlags}`;
   const clearCsrfCookie = `${CSRF_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${cookieFlags}`;
 
-  const assertSameOrigin = (request: Request): void => {
+  const assertSameOrigin = (request: Request, allowOpaqueOrigin = false): void => {
     const origin = request.headers.get("origin");
-    if (origin && origin !== issuer.origin) throw new Error("Cross-origin form submission rejected");
+    if (
+      origin &&
+      !(allowOpaqueOrigin && origin === "null") &&
+      origin !== issuer.origin
+    ) {
+      throw new Error("Cross-origin form submission rejected");
+    }
   };
 
   const routes: StreamableHttpRoute[] = [
@@ -156,7 +162,9 @@ export const createOwnerAuthRoutes = (
       path: "/setup",
       handle: async (request) => {
         try {
-          assertSameOrigin(request);
+          // Opaque browser origins can submit the first-run form; the mandatory
+          // double-submit CSRF token remains the gate for this one-time action.
+          assertSameOrigin(request, true);
           const form = await readForm(request);
           if (!checkCsrf(request, form)) throw new Error("CSRF validation failed");
           if (options.setup.isConfigured()) {
