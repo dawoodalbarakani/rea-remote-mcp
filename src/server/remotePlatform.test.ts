@@ -11,6 +11,7 @@ import {
 import { OwnerSessionService } from "../remote-platform/security/ownerSessions.js";
 import { InitialSetupService } from "../remote-platform/security/initialSetup.js";
 import { createOwnerAuthRoutes } from "../remote-platform/security/ownerAuthRoutes.js";
+import { isOpaqueFirstRunSetupRequest } from "./http/serveStreamableHttp.js";
 import { createRemotePlatformRuntime } from "../remote-platform/runtime/createRemotePlatformRuntime.js";
 import {
   createNodeArgon2idPort,
@@ -28,6 +29,15 @@ import {
   createMcpBearerAuthenticator,
   createOAuthRoutes,
 } from "../remote-platform/oauth/oauthRoutes.js";
+
+describe("opaque setup Origin routing exception", () => {
+  it("matches only POST /setup requests with Origin null", () => {
+    expect(isOpaqueFirstRunSetupRequest(new Request("https://rea.example.test/setup", { method: "POST", headers: { origin: "null" } }))).toBe(true);
+    expect(isOpaqueFirstRunSetupRequest(new Request("https://rea.example.test/mcp", { method: "POST", headers: { origin: "null" } }))).toBe(false);
+    expect(isOpaqueFirstRunSetupRequest(new Request("https://rea.example.test/setup", { method: "POST", headers: { origin: "https://evil.example" } }))).toBe(false);
+    expect(isOpaqueFirstRunSetupRequest(new Request("https://rea.example.test/setup", { method: "GET", headers: { origin: "null" } }))).toBe(false);
+  });
+});
 
 class TestHasher {
   async hash(value: string): Promise<string> {
