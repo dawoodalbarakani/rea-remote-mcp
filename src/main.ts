@@ -106,10 +106,14 @@ export const run = async (
     return 1;
   }
   const recordedOutputCatalog = true;
+  const remotePlatformRequested =
+    environment.REA_REMOTE_PLATFORM_ENABLED?.trim().toLowerCase();
   const scopedProgressiveCatalog =
     config.value.mcpToolFamilies !== undefined &&
     config.value.mcpToolCatalogProfile === "hot-cold";
   if (
+    remotePlatformRequested !== "true" &&
+    remotePlatformRequested !== "1" &&
     RECORDED_MCP_CATALOG_SHA256 !== undefined &&
     dependencies.transport !== "http" &&
     config.value.hopperTargetPath === undefined &&

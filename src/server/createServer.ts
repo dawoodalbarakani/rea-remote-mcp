@@ -87,6 +87,8 @@ export interface CreateServerOptions extends CapabilityServiceOptions {
     | ManagedBinarySessionPort
     | Promise<ManagedBinarySessionPort>;
   readonly host?: HostPlatform;
+  readonly remoteOAuthScopes?: readonly string[];
+  readonly remoteOAuthResourceMetadataUrl?: string;
 }
 
 const createMcpServer = (
@@ -272,6 +274,15 @@ export const createServer = (
       environment.REA_MCP_MAX_INPUT_ELEMENTS,
       environment.REA_MCP_TOOLS_LIST_PAGE_BYTES,
     );
+  if (options.remoteOAuthScopes !== undefined) {
+    if (options.remoteOAuthResourceMetadataUrl === undefined) {
+      throw new Error("Remote OAuth requires a protected-resource metadata URL");
+    }
+    server.enableRemoteOAuth(
+      options.remoteOAuthScopes,
+      options.remoteOAuthResourceMetadataUrl,
+    );
+  }
   server.analysisSettings = analysisSettings;
   if (options.mcpServer !== undefined) {
     server.attachRuntime(

@@ -21,6 +21,7 @@ import { createShutdown, reportMcpShutdownFailure } from "./shutdown.js";
 import { ownStdioStartupInput } from "./StdioStartupInput.js";
 import type { AnalysisError } from "../domain/analysisErrorBase.js";
 import { OwnerCancellation } from "../domain/analysisErrorCore.js";
+import { parseRemotePlatformConfig } from "./remotePlatformConfig.js";
 
 export const runEager = async (
   dependencies: RuntimeDependencies,
@@ -38,6 +39,11 @@ export const runEager = async (
     dependencies.writeStderr(`${projectAnalysisError(config.error).message}\n`);
     return 1;
   }
+  const remoteConfig = parseRemotePlatformConfig(environment);
+  if ("error" in remoteConfig) {
+    dependencies.writeStderr(`${remoteConfig.error.message}\n`);
+    return 1;
+  }
   const logger = createLogger("mcp", config.value.logLevel);
   const serverLogger = logger.child({ layer: "server" });
   const analysisSettings = new AnalysisSettings(environment);
@@ -50,6 +56,13 @@ export const runEager = async (
   );
   const startup = new AbortController();
   let transport: Awaited<ReturnType<typeof startMcpTransport>> | undefined;
+  let remoteTransport:
+    | Awaited<
+        ReturnType<
+          typeof import("../remote-platform/runtime/startRemotePlatformHttp.js").startRemotePlatformHttp
+        >
+      >
+    | undefined;
   let settleStartup!: () => void;
   const startupSettled = new Promise<void>((resolve) => {
     settleStartup = resolve;
@@ -60,9 +73,23 @@ export const runEager = async (
       prepareShutdown: async () => {
         await startupSettled;
         await transport?.handle.prepareShutdown?.();
+        await remoteTransport?.prepareShutdown?.();
       },
       close: async () => {
-        await transport?.handle.close();
+        const results = await Promise.allSettled([
+          transport?.handle.close(),
+          remoteTransport?.close(),
+        ]);
+        const failures = results.flatMap((result) =>
+          result.status === "rejected" ? [result.reason] : [],
+        );
+        if (failures.length === 1) throw failures[0];
+        if (failures.length > 1) {
+          throw new AggregateError(
+            failures,
+            "Multiple HTTP transport cleanup operations failed",
+          );
+        }
       },
     },
     closeAndroid: async () => {
@@ -118,6 +145,50 @@ export const runEager = async (
     );
     if (!opened.ok) exitCode = opened.exitCode;
     else if (!startup.signal.aborted) {
+      if (remoteConfig.enabled) {
+        const createRemotePlatformRuntime =
+          dependencies.createRemotePlatformRuntime ??
+          (
+            await import("../remote-platform/runtime/createRemotePlatformRuntime.js")
+          ).createRemotePlatformRuntime;
+        const startRemotePlatformHttp =
+          dependencies.startRemotePlatformHttp ??
+          (
+            await import("../remote-platform/runtime/startRemotePlatformHttp.js")
+          ).startRemotePlatformHttp;
+        const remoteRuntime = await createRemotePlatformRuntime({
+          databasePath: remoteConfig.config.databasePath,
+          artifactDirectory: remoteConfig.config.artifactDirectory,
+          issuer: remoteConfig.config.issuer,
+          resource: remoteConfig.config.resource,
+          secureCookies: true,
+        });
+        remoteTransport = await startRemotePlatformHttp({
+          host: remoteConfig.config.host,
+          port: remoteConfig.config.port,
+          ...(remoteConfig.config.allowedHosts === undefined
+            ? {}
+            : { allowedHosts: remoteConfig.config.allowedHosts }),
+          source: { kind: "session", session },
+          runtime: remoteRuntime,
+          signal: startup.signal,
+          logger: serverLogger,
+          serverOptions: {
+            environment,
+            providerEnvironment: environment,
+            analysisSettings,
+            logger: serverLogger,
+            delivery: createToolResultDelivery(
+              config.value.mcpMaxResponseBytes,
+              environment,
+            ),
+          },
+        });
+        serverLogger.info(
+          { url: remoteTransport.url },
+          "Remote MCP platform listening",
+        );
+      }
       const started = await startMcpTransport(
         {
           ...dependencies,
