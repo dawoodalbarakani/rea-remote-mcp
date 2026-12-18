@@ -52,6 +52,15 @@ type McpAuthInfo = NonNullable<McpRequestContext["authInfo"]>;
 
 export const MCP_HTTP_PATH = "/mcp";
 
+export const isOpaqueFirstRunSetupRequest = (request: Request): boolean => {
+  const { pathname } = new URL(request.url);
+  return (
+    request.method === "POST" &&
+    pathname === "/setup" &&
+    request.headers.get("origin") === "null"
+  );
+};
+
 export interface StreamableHttpRoute {
   readonly method: string;
   readonly path: string;
@@ -494,15 +503,18 @@ export const serveStreamableHttp = async (
       admissionLifetime: "response" as const,
     });
     if (stopped) return local(jsonError(503, -32000, "Server shutting down"));
+    const { pathname } = new URL(request.url);
+    const allowOpaqueSetupOrigin = isOpaqueFirstRunSetupRequest(request);
     const refused =
       allowedHosts === undefined
         ? undefined
         : (hostHeaderValidationResponse(request, allowedHosts) ??
-          originValidationResponse(request, allowedHosts));
+          (allowOpaqueSetupOrigin
+            ? undefined
+            : originValidationResponse(request, allowedHosts)));
     if (refused !== undefined) return local(refused);
     if (slot === undefined)
       return local(jsonError(503, -32000, "Server starting"));
-    const { pathname } = new URL(request.url);
     if (pathname === MCP_HTTP_PATH) {
       const authorization = await authorizeMcpRequest?.(request);
       if (authorization instanceof Response) {
