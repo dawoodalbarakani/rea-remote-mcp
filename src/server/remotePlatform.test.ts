@@ -500,6 +500,73 @@ describe("remote platform SQLite foundation", () => {
     expect(sessions.authenticate(decodeURIComponent(sessionToken!))).toBe(true);
   });
 
+  it("allows an opaque Origin on first-run setup only when the CSRF token is valid", async () => {
+    const owners = new OwnerSetupService(store, new TestHasher());
+    const sessions = new OwnerSessionService(store);
+    const setup = new InitialSetupService(
+      store,
+      new TestHasher(),
+      new TestHasher(),
+    );
+    const routes = createOwnerAuthRoutes({
+      issuer: "https://rea.example.test",
+      setup,
+      owners,
+      sessions,
+      secureCookies: true,
+    });
+    const setupPage = routes.find(
+      (route) => route.method === "GET" && route.path === "/setup",
+    );
+    const setupSubmit = routes.find(
+      (route) => route.method === "POST" && route.path === "/setup",
+    );
+    const pageResponse = await setupPage!.handle(
+      new Request("https://rea.example.test/setup"),
+    );
+    const pageText = await pageResponse.text();
+    const csrf = /name="csrf" value="([^"]+)"/u.exec(pageText)?.[1];
+    const csrfCookie = pageResponse.headers.get("set-cookie")?.split(";")[0];
+    const invalidCsrfResponse = await setupSubmit!.handle(
+      new Request("https://rea.example.test/setup", {
+        method: "POST",
+        headers: {
+          origin: "null",
+          cookie: csrfCookie!,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({
+          csrf: "invalid-token",
+          username: "owner",
+          password: "a-long-test-password-123",
+          approval_key: "987654321",
+        }),
+      }),
+    );
+    expect(invalidCsrfResponse.status).toBe(400);
+    expect(setup.isConfigured()).toBe(false);
+
+    const response = await setupSubmit!.handle(
+      new Request("https://rea.example.test/setup", {
+        method: "POST",
+        headers: {
+          origin: "null",
+          cookie: csrfCookie!,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({
+          csrf: csrf!,
+          username: "owner",
+          password: "a-long-test-password-123",
+          approval_key: "987654321",
+        }),
+      }),
+    );
+
+    expect(response.status).toBe(303);
+    expect(setup.isConfigured()).toBe(true);
+  });
+
   it("enforces a hard timeout when a job executor ignores its abort signal", async () => {
     await createTestOwner();
     const jobs = new JobRepository(store);
