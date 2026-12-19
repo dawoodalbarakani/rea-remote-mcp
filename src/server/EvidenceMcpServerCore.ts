@@ -123,6 +123,7 @@ export interface StandardToolRegistration {
   readonly annotations?: ToolAnnotations;
   readonly icons?: Icon[];
   readonly scopeChallenge?: ScopeChallengeHandler;
+  readonly requiredOAuthScopes?: readonly string[];
   readonly _meta?: Record<string, unknown>;
 }
 
@@ -371,36 +372,41 @@ export class EvidenceMcpServerCore extends RequestTrackingMcpServer {
       annotations?: ToolAnnotations;
       icons?: Icon[];
       scopeChallenge?: ScopeChallengeHandler;
+      requiredOAuthScopes?: readonly string[];
       _meta?: Record<string, unknown>;
     },
     callback: ToolCallback<InputArgs>,
   ): RegisteredTool {
-    if (canReferenceInlineEvidence(config.inputSchema))
+    const { requiredOAuthScopes, ...toolConfig } = config;
+    const requiredScopes = requiredOAuthScopes ?? this.remoteOAuthScopes;
+    if (canReferenceInlineEvidence(toolConfig.inputSchema))
       this.registerEvidenceReferenceAlternative(name);
     const advertised = this.advertisesTool(name);
-    const presented = advertised ? this.presentInput(name, config) : config;
+    const presented = advertised
+      ? this.presentInput(name, toolConfig)
+      : toolConfig;
     const outputSchema =
       this.presentation.output === undefined &&
-      config.outputSchema !== undefined &&
-      hasGuaranteedObjectOutputRoot(config.outputSchema)
-        ? omitAdvertisedOutputJsonSchema(config.outputSchema)
-        : config.outputSchema;
-    const securityMetadata = this.remoteOAuthScopes === undefined
-      ? config._meta
+      toolConfig.outputSchema !== undefined &&
+      hasGuaranteedObjectOutputRoot(toolConfig.outputSchema)
+        ? omitAdvertisedOutputJsonSchema(toolConfig.outputSchema)
+        : toolConfig.outputSchema;
+    const securityMetadata = requiredScopes === undefined
+      ? toolConfig._meta
       : {
-          ...(config._meta ?? {}),
+          ...(toolConfig._meta ?? {}),
           securitySchemes: [
-            { type: "oauth2", scopes: [...this.remoteOAuthScopes] },
+            { type: "oauth2", scopes: [...requiredScopes] },
           ],
         };
-    const scopeChallenge = config.scopeChallenge;
+    const scopeChallenge = toolConfig.scopeChallenge;
     const securityFields = {
       ...(securityMetadata === undefined ? {} : { _meta: securityMetadata }),
       ...(scopeChallenge === undefined ? {} : { scopeChallenge }),
     };
     const registeredConfig = advertised
       ? {
-          ...config,
+          ...toolConfig,
           ...(presented.description === undefined
             ? {}
             : { description: presented.description }),
@@ -418,8 +424,8 @@ export class EvidenceMcpServerCore extends RequestTrackingMcpServer {
           ...securityFields,
         }
       : outputSchema === undefined
-        ? { ...config, ...securityFields }
-        : { ...config, outputSchema, ...securityFields };
+        ? { ...toolConfig, ...securityFields }
+        : { ...toolConfig, outputSchema, ...securityFields };
     const scoped = async (input: never, context: never) => {
       const request = currentMcpToolRequest();
       request?.beginHandler();
@@ -437,30 +443,33 @@ export class EvidenceMcpServerCore extends RequestTrackingMcpServer {
                   ]),
                 },
               };
-        const requestContext = config.inputSchema === undefined
+        const requestContext = toolConfig.inputSchema === undefined
           ? normalized(input as ServerContext)
           : normalized(context as ServerContext);
         const invoke = () =>
-          config.inputSchema === undefined
+          toolConfig.inputSchema === undefined
             ? (callback as ToolCallback<undefined>)(requestContext)
             : (callback as ToolCallback<StandardSchemaWithJSON>)(
                 input,
                 requestContext,
               );
 
-        if (this.remoteOAuthScopes !== undefined) {
+        if (requiredScopes !== undefined) {
           const authInfo = requestContext.http?.authInfo;
-          const missingScopes = this.remoteOAuthScopes.filter(
+          const missingScopes = requiredScopes.filter(
             (scope) => !authInfo?.scopes.includes(scope),
           );
           if (missingScopes.length > 0) {
             const error = authInfo === undefined ? "invalid_token" : "insufficient_scope";
             const description = authInfo === undefined
               ? "Connect your REA owner account before using this tool."
-              : `The following OAuth scopes are required: ${missingScopes.join(" ")}`;
+              : "The following OAuth scopes are required: " + missingScopes.join(" ");
             const quote = (value: string): string =>
               value.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
-            const challenge = `Bearer error="${error}", error_description="${quote(description)}", scope="${quote(this.remoteOAuthScopes.join(" "))}", resource_metadata="${quote(this.remoteOAuthResourceMetadataUrl ?? "")}"`;
+            const challenge = "Bearer error=\"" + error +
+              "\", error_description=\"" + quote(description) +
+              "\", scope=\"" + quote(requiredScopes.join(" ")) +
+              "\", resource_metadata=\"" + quote(this.remoteOAuthResourceMetadataUrl ?? "") + "\"";
             return {
               content: [{ type: "text", text: description }],
               isError: true,
