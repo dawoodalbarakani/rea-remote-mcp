@@ -57,6 +57,9 @@ export class EvidenceMcpServer extends EvidenceMcpServerCore {
   }
 
   override advertisesTool(name: string): boolean {
+    // Development workspace tools are an additive remote-platform surface,
+    // independent of the REA analysis tool-family selection.
+    if (name.startsWith("dev_")) return true;
     return isToolFamilyAdvertised(
       this.advertisedToolFamilies,
       toolFamilyId(name),
