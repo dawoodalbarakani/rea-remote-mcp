@@ -180,9 +180,12 @@ const issueLiveTokens = async (input: {
     refresh_token: string;
     scope: string;
   };
-  expect(tokens.scope).toContain("rea:read");
+  if (requestedScope.includes("rea:read"))
+    expect(tokens.scope).toContain("rea:read");
   if (requestedScope.includes("rea:execute"))
     expect(tokens.scope).toContain("rea:execute");
+  if (requestedScope.includes("dev:read"))
+    expect(tokens.scope).toContain("dev:read");
   return { ...tokens, authorizationCode: code!, codeVerifier: verifier };
 };
 
@@ -287,6 +290,36 @@ const exerciseInsufficientScope = async (
   ]);
   expect(String(challenges)).toContain('scope="rea:execute rea:read"');
   await client.close();
+};
+
+const exerciseDevelopmentScope = async (
+  base: string,
+  accessToken: string,
+  expectedText: string,
+): Promise<void> => {
+  const transport = new StreamableHTTPClientTransport(new URL(base + "/mcp"), {
+    authProvider: { token: async () => accessToken },
+  });
+  const client = new Client({ name: "rea-development-scope", version: "1" });
+  await client.connect(transport);
+  try {
+    const result = await client.callTool({
+      name: "dev_read_probe",
+      arguments: { value: "development" },
+    });
+    if (expectedText === "allowed") {
+      expect(result.isError).not.toBe(true);
+      expect(result.content).toEqual([{ type: "text", text: "dev:development" }]);
+    } else {
+      expect(result.isError).toBe(true);
+      expect(result.content).toEqual([
+        { type: "text", text: "The following OAuth scopes are required: dev:read" },
+      ]);
+      expect(String(result._meta?.["mcp/www_authenticate"])).toContain('scope="dev:read"');
+    }
+  } finally {
+    await client.close();
+  }
 };
 
 const verifyTokenLifecycle = async (input: {
@@ -433,6 +466,17 @@ it("serves live OAuth and authenticated MCP protocol operations over HTTP", asyn
           content: [{ type: "text", text: "probe:" + value }],
         }),
       );
+      server.registerTool(
+        "dev_read_probe",
+        {
+          description: "Verify a development-only OAuth scope",
+          inputSchema: z.object({ value: z.string() }),
+          requiredOAuthScopes: ["dev:read"],
+        },
+        ({ value }) => ({
+          content: [{ type: "text", text: "dev:" + value }],
+        }),
+      );
       return server;
     },
   });
@@ -451,6 +495,7 @@ it("serves live OAuth and authenticated MCP protocol operations over HTTP", asyn
     expect(metadata.registration_endpoint).toBe(`${issuer}/oauth/register`);
     expect(metadata.code_challenge_methods_supported).toEqual(["S256"]);
     expect(metadata.authorization_response_iss_parameter_supported).toBe(true);
+    expect(metadata.scopes_supported).toEqual(expect.arrayContaining(["dev:read", "dev:write", "dev:execute", "dev:deploy"]));
 
     const protectedResource = await fetch(
       `${base}/.well-known/oauth-protected-resource/mcp`,
@@ -496,6 +541,16 @@ it("serves live OAuth and authenticated MCP protocol operations over HTTP", asyn
     expect(readOnlyTokens.scope).toContain("rea:read");
     expect(readOnlyTokens.scope).not.toContain("rea:execute");
     await exerciseInsufficientScope(base, readOnlyTokens.access_token);
+    await exerciseDevelopmentScope(base, tokens.access_token, "insufficient");
+    const developmentTokens = await issueLiveTokens({
+      runtime,
+      base,
+      issuer,
+      client,
+      requestedScope: "dev:read offline_access",
+      setupOwner: false,
+    });
+    await exerciseDevelopmentScope(base, developmentTokens.access_token, "allowed");
     await verifyTokenLifecycle({ runtime, base, issuer, client, tokens });
   } finally {
     await listener.close();
