@@ -162,6 +162,7 @@ export const runEager = async (
           issuer: remoteConfig.config.issuer,
           resource: remoteConfig.config.resource,
           secureCookies: true,
+          workspaceDirectory: environment.REA_DEV_WORKSPACE_DIRECTORY ?? "/tmp/rea-dev-workspaces",
         });
         remoteTransport = await startRemotePlatformHttp({
           host: remoteConfig.config.host,
