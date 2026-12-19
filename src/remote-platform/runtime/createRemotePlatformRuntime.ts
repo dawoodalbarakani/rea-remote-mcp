@@ -17,6 +17,8 @@ import {
   supportsNativeArgon2id,
 } from "../security/nodeArgon2id.js";
 import { SqliteStore } from "../storage/sqliteStore.js";
+import { DevProjectRepository } from "../projects/projectRepository.js";
+import { DevWorkspaceService } from "../projects/workspaceService.js";
 
 export interface RemotePlatformRuntimeOptions {
   readonly databasePath: string;
@@ -29,6 +31,7 @@ export interface RemotePlatformRuntimeOptions {
   };
   readonly secureCookies?: boolean;
   readonly maxArtifactBytes?: number;
+  readonly workspaceDirectory?: string;
 }
 
 export const createRemotePlatformRuntime = async (
@@ -61,6 +64,9 @@ export const createRemotePlatformRuntime = async (
     const approvalKeys = new ApprovalKeyService(store, approvalHasher);
     const oauth = new OAuthAuthorizationServer(store, issuer.origin);
     const jobs = new JobRepository(store);
+    const projects = new DevProjectRepository(store);
+    const workspace = new DevWorkspaceService(options.workspaceDirectory);
+    await workspace.initialize();
     const artifacts = await ArtifactStore.open(store, {
       directory: options.artifactDirectory,
       ...(options.maxArtifactBytes === undefined
@@ -88,6 +94,8 @@ export const createRemotePlatformRuntime = async (
       oauth,
       jobs,
       artifacts,
+      projects,
+      workspace,
       http,
       close: () => store.close(),
     };
