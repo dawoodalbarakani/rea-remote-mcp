@@ -139,4 +139,21 @@ export const REMOTE_PLATFORM_MIGRATIONS: readonly {
       );
     `,
   },
+  {
+    version: 2,
+    sql: `
+      CREATE TABLE IF NOT EXISTS dev_projects (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL REFERENCES owner(id) ON DELETE CASCADE,
+        display_name TEXT NOT NULL,
+        github_owner TEXT NOT NULL,
+        github_repo TEXT NOT NULL,
+        default_branch TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE(owner_id, github_owner, github_repo)
+      );
+      CREATE INDEX IF NOT EXISTS dev_projects_owner_created_idx
+        ON dev_projects(owner_id, created_at);
+    `,
+  },
 ];
