@@ -149,7 +149,7 @@ const resourceMetadata = (issuer: string, resource: string) => ({
   resource,
   authorization_servers: [issuer],
   bearer_methods_supported: ["header"],
-  scopes_supported: ["rea:read", "rea:execute", "offline_access"],
+  scopes_supported: ["rea:read", "rea:execute", "dev:read", "dev:write", "dev:execute", "dev:deploy", "offline_access"],
 });
 
 export interface OAuthRouteOptions {
@@ -591,7 +591,8 @@ export const createMcpBearerAuthenticator = (
         }
       },
     },
-    requiredScopes: ["rea:read"],
+    // Token validity is checked here; each MCP tool enforces its own OAuth scopes.
+    requiredScopes: [],
     expectedResource: new URL(resource),
     resourceMetadataUrl: options.resourceMetadataUrl,
   });
