@@ -1,4 +1,14 @@
 {
   "$schema": "https://schema.railpack.com",
-  "provider": "node"
+  "provider": "node",
+  "deploy": {
+    "aptPackages": [
+      "...",
+      "git",
+      "python3",
+      "python3-venv",
+      "python3-pip",
+      "build-essential"
+    ]
+  }
 }
