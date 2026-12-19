@@ -10,7 +10,15 @@ const ACCESS_TOKEN_TTL_MS = 10 * 60 * 1000;
 const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const AUTHORIZATION_CODE_TTL_MS = 5 * 60 * 1000;
 const CLIENT_NAME_MAX = 100;
-const ALLOWED_SCOPES = new Set(["rea:read", "rea:execute", "offline_access"]);
+const ALLOWED_SCOPES = new Set([
+  "rea:read",
+  "rea:execute",
+  "dev:read",
+  "dev:write",
+  "dev:execute",
+  "dev:deploy",
+  "offline_access",
+]);
 
 const sha256 = (value: string): string =>
   createHash("sha256").update(value, "utf8").digest("hex");
