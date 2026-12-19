@@ -3,9 +3,14 @@ import { createServer } from "../../server/createServer.js";
 import { serveStreamableHttp } from "../../server/http/serveStreamableHttp.js";
 import type { HttpHostname } from "../../domain/httpHostname.js";
 import type { RemotePlatformHttpIntegration } from "../http/remotePlatformHttp.js";
+import { registerProjectTools } from "../projects/registerProjectTools.js";
+import type { DevProjectRepository } from "../projects/projectRepository.js";
+import type { DevWorkspaceService } from "../projects/workspaceService.js";
 
 export interface RemotePlatformRuntimeHandle {
   readonly http: RemotePlatformHttpIntegration;
+  readonly projects?: DevProjectRepository;
+  readonly workspace?: DevWorkspaceService;
   close(): void;
 }
 
@@ -38,13 +43,19 @@ export const startRemotePlatformHttp = async (
       ...(options.logger === undefined ? {} : { logger: options.logger }),
       routes: options.runtime.http.routes,
       authorizeMcpRequest: options.runtime.http.authorizeMcpRequest,
-      createMcpServer: () =>
-        createServer(options.source, {
+      createMcpServer: () => {
+        const server = createServer(options.source, {
           ...(options.serverOptions ?? {}),
           remoteOAuthScopes: options.runtime.http.remoteOAuthScopes,
           remoteOAuthResourceMetadataUrl:
             options.runtime.http.remoteOAuthResourceMetadataUrl,
-        }),
+        });
+        const projects = options.runtime.projects;
+        const workspace = options.runtime.workspace;
+        if (projects !== undefined && workspace !== undefined)
+          registerProjectTools(server, projects, workspace);
+        return server;
+      },
     });
   } catch (error) {
     options.runtime.close();
